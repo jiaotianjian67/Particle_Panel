@@ -18,9 +18,9 @@
 | 说明文档 | `README.md`（用户向）、`HANDOFF.md`（本文，开发向） |
 | 构建 | Git Bash 里执行 `./build.sh` |
 | 测试 | `python make_launcher.py TestWorld "-Dparticlepanel.autotest=both"` 后跑 `test\run.bat` |
-| 依赖 | Minecraft 26.1.2 + Fabric Loader 0.19.3 + Fabric API 0.153.0 + AnotherColorBlock(ParticleEx) |
-| 当前验证 | 634/634 预设通过，无崩溃；最终包 `both` 于 2026-12-08 14:33 |
-| 版本控制 | **没有 .git**。改动前请先手动备份，或自行 `git init` |
+| 依赖 | Minecraft 26.1.2 + Fabric Loader 0.19.3 + Fabric API 0.153.0 + [AnotherColorBlock(ParticleEx)](https://github.com/noone89A/AnotherColorBlock) |
+| 当前验证 | 634/634 预设通过，无崩溃；最终包 `both` 于 2026-12-08 14:33（2026-12-09 建仓前复跑通过） |
+| 版本控制 | 已初始化 Git，托管于 `https://github.com/jiaotianjian67/particlepanel`（`origin/main`），无自动 CI；改动前请先提交或切分支 |
 
 当前项目状态：可构建、可运行、可测试；功能完整度较高，但仍有少量“未在真实环境验证”的项（见第 12 节）。
 
@@ -70,7 +70,7 @@
 ### 2.3 运行时依赖（服务端 + 客户端都要）
 
 - **ParticlePanel** 本模组
-- **AnotherColorBlock**（`particleex`，`AnotherColorBlock-26.1.2.jar`）
+- **AnotherColorBlock**（`particleex`，`AnotherColorBlock-26.1.2.jar`，仓库：[noone89A/AnotherColorBlock](https://github.com/noone89A/AnotherColorBlock)）
 - **Fabric API**（`fabric-api-0.153.0+26.1.2.jar`）
 - Fabric Loader
 
@@ -82,20 +82,23 @@
 
 ```
 particlepanel/
-├─ README.md                     # 用户向：安装、玩法、截图、版本历史
+├─ .gitignore                    # 排除 out/、dist/、test/、libs/、dev/archive/ 等本地产物
+├─ LICENSE                       # GNU GPL-3.0 协议
+├─ README.md                     # 用户向：模组展示、安装、玩法、截图、前置关联、版本历史
 ├─ HANDOFF.md                    # 本文：开发/交接
 ├─ AGENTS.md                     # 给接手 AI 的最短 checklist
 ├─ build.sh                      # 唯一的构建脚本（Git Bash）
 ├─ make_launcher.py              # 生成 test/run.bat（开发测试启动器）
+├─ screenshots/                  # README 展示用截图（从 dist/screenshots 同步，随仓库提交）
 ├─ src/main/java/...             # 42 个 Java 源文件（权威源码）
 ├─ src/main/resources/           # fabric.mod.json、语言文件、图标
-├─ libs/                         # 编译用依赖：fabric-api 子模块、particleex.jar、fabric-loader
-├─ dist/                         # 成品：jar、源码 zip、README、screenshots/
-├─ test/                         # 开发用 gameDir（内含 mods、world、run.bat）
+├─ libs/                         # 编译用依赖（gitignored）：fabric-api 子模块、particleex.jar、fabric-loader
+├─ dist/                         # 成品（gitignored，通过 GitHub Releases 分发）：jar、源码 zip、SHA256SUMS.txt
+├─ test/                         # 开发用 gameDir（gitignored，内含 mods、world、run.bat）
 └─ dev/
    ├─ README.md                  # 说明 patches/ 与 archive/
    ├─ patches/                   # 历史一次性 patch_*.py（只做记录，不要执行）
-   └─ archive/tmp/               # 早期解包 ParticleEx 类，供查 API；构建不需要
+   └─ archive/tmp/               # 早期解包 ParticleEx 类（gitignored），供查 API；构建不需要
 ```
 
 `out/` 是 `build.sh` 每次重新生成的编译输出，已从根目录清理，不要手工编辑。
@@ -539,7 +542,7 @@ finale=true;        // 结尾齐射
 4. **旧存档尺寸**：1.5 起新建/AI 镜头默认 3.0；旧存档仍保留旧 scale，需要手动改或重新生成。
 5. **性能**：3.0 尺寸 + 45 发 AI 秀粒子量较大；`Runner` 上限会截断。低配机建议降低密度/规模。
 6. **文字字体**：依赖本机 AWT 中文字体；缺字体时退化为环。
-7. **无 git / 无 CI**：不要假设有历史回滚；改动前备份 `src/` 或 `dist/`。
+7. **无自动 CI**：仓库已托管于 GitHub（`origin/main`），但没有配置 GitHub Actions 自动构建；改动前请先提交或切分支，改后本地运行 `./build.sh` 与 `both` 回归。
 8. **只支持 26.1.x**：26.2 的粒子/GUI API 可能变。
 9. **测试客户端是离线账号**：Realms 401 是正常噪声，不影响单机测试。
 10. **README 截图部分为旧版本**（文字/展示图），最终以 `dist/screenshots` 里最新文件为准。
@@ -602,6 +605,13 @@ cd dist && sha256sum particlepanel-1.6.0+26.1.2.jar particlepanel-1.6.0+26.1.2-s
 
 # 6) 安装到用户整合包
 cp particlepanel-1.6.0+26.1.2.jar "E:/.minecraft/versions/PWT&TACS/mods/"
+
+# 7) 提交到 GitHub 并发布 Release
+cd "/d/AI Agent/FILES/Program/particlepanel"
+git add -A && git commit -m "release: 1.6.0+26.1.2"
+git tag -a v1.6.0 -m "ParticlePanel 1.6.0+26.1.2"
+git push origin main --tags
+# 再通过 gh release create v1.6.0 dist/particlepanel-1.6.0+26.1.2.jar dist/SHA256SUMS.txt 上传成品 jar
 ```
 
 ---

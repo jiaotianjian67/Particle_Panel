@@ -5,15 +5,15 @@
 ## 项目
 
 - 路径：`D:\AI Agent\FILES\Program\particlepanel`
-- 目标：Minecraft **26.1.2** Fabric 模组（ParticlePanel），依赖 AnotherColorBlock / ParticleEx。
-- 当前版本：**1.6.0**；成品 `dist/particlepanel-1.6.0+26.1.2.jar`。
-- 没有 Gradle、没有 .git、没有 CI；构建是手写 `javac`。
+- 目标：Minecraft **26.1.2** Fabric 模组（ParticlePanel），依赖 [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock)。
+- 当前版本：**1.6.0**；成品 `dist/particlepanel-1.6.0+26.1.2.jar`（随 GitHub Releases 分发）。
+- Git 仓库：已初始化并托管于 `https://github.com/jiaotianjian67/particlepanel`（远程 `origin`，默认分支 `main`）；无 Gradle、无 CI，构建是手写 `javac`。
 
 ## 必须遵守
 
 - 只改 `src/`；不要改 `out/`（每次构建重建）或 `dist/` 里的 jar。
 - **不要执行 `dev/patches/*.py`**：历史一次性脚本，会改坏源码。
-- 改前备份；改后必须 `./build.sh`。
+- 改前先在 Git 中提交或切分支做好备份（`.gitignore` 已排除 `out/`、`dist/`、`test/`、`libs/`、`dev/archive/`）；改后必须 `./build.sh`。
 - 版本号改两处：`build.sh` 的 `VERSION` + `src/main/resources/fabric.mod.json` 的 `version`。
 - 发布前跑 `both` 回归，确认 `[AUTOTEST] fw validate -> ok=634 bad=0 total=634`。
 
