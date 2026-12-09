@@ -18,12 +18,18 @@ import com.particlepanel.panel.ShowCodec;
 import com.particlepanel.panel.ShowGenerator;
 import com.particlepanel.panel.ShowRunner;
 import com.particlepanel.panel.ShowStore;
+import com.particlepanel.viewport.EditorCamera;
+import com.particlepanel.viewport.GizmoMath;
+import com.particlepanel.viewport.GizmoRenderer;
+import com.particlepanel.viewport.ViewportController;
+import com.particlepanel.viewport.ViewportScreen;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -40,7 +46,11 @@ import net.minecraft.world.phys.Vec3;
  * random spread, size, custom colour keyframes, text for text shells). Bottom: draggable clip
  * timeline. Playback supports launch trails, blast sounds and looping.</p>
  */
-public class FireworkScreen extends Screen {
+public class FireworkScreen extends Screen implements ViewportScreen {
+    private enum PointTarget {
+        BURST,
+        LAUNCH
+    }
     private static final int KEY_ESC = 256;
     private static final int KEY_ENTER = 257;
     private static final int KEY_TAB = 258;
@@ -142,6 +152,30 @@ public class FireworkScreen extends Screen {
     private int mouseX;
     private int mouseY;
 
+    private final ViewportController viewport = new ViewportController(this, new ShotViewportAdapter());
+    private PointTarget selectedPoint = PointTarget.BURST;
+    private boolean soloPointMode;
+    private boolean showAllTrajectories = true;
+    private boolean collapseLeft;
+    private boolean collapseRight;
+    private boolean collapseBottom;
+    private int topBarH = 18;
+    private int dockLeftW;
+    private int dockRightW;
+    private int dockBottomH;
+
+    private Shot snapShot;
+    private double snapOrigOffX;
+    private double snapOrigOffY;
+    private double snapOrigOffZ;
+    private boolean snapOrigCustomLaunch;
+    private double snapOrigLaunchX;
+    private double snapOrigLaunchY;
+    private double snapOrigLaunchZ;
+    private double snapOrigResolvedLaunchX;
+    private double snapOrigResolvedLaunchY;
+    private double snapOrigResolvedLaunchZ;
+
     public FireworkScreen() {
         super(Component.literal("烟花秀"));
         this.show = Show.sample();
@@ -166,6 +200,28 @@ public class FireworkScreen extends Screen {
     }
 
     @Override
+    protected void init() {
+        super.init();
+        Minecraft client = Minecraft.getInstance();
+        double[] base = ShowRunner.resolveOrigin(client, this.show);
+        Shot shot = selectedShot();
+        double[] target = shot == null ? base : ShowRunner.shotBurstPosition(base, shot);
+        EditorCamera.activate(client, new Vec3(target[0], target[1], target[2]));
+    }
+
+    @Override
+    public void removed() {
+        EditorCamera.deactivate();
+        super.removed();
+    }
+
+    @Override
+    public void onClose() {
+        EditorCamera.deactivate();
+        super.onClose();
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -176,8 +232,29 @@ public class FireworkScreen extends Screen {
     }
 
     @Override
+    public int[] viewportRect() {
+        int lw = (this.viewport.panelsHidden() || this.collapseLeft) ? 0 : this.dockLeftW;
+        int rw = (this.viewport.panelsHidden() || this.collapseRight) ? 0 : this.dockRightW;
+        int bh = (this.viewport.panelsHidden() || this.collapseBottom) ? 0 : this.dockBottomH;
+        return new int[]{lw, this.topBarH, Math.max(0, this.width - lw - rw), Math.max(0, this.height - this.topBarH - bh)};
+    }
+
+    @Override
+    public boolean hasModalDialog() {
+        return this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
+                || this.aiOpen || this.shortcutsOpen;
+    }
+
+    @Override
+    public boolean isTextEditing() {
+        return this.editKey != null;
+    }
+
+    @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, this.width, this.height, 0xB4000000);
+        if (hasModalDialog()) {
+            graphics.fill(0, 0, this.width, this.height, 0x77000000);
+        }
     }
 
     @Override
@@ -197,6 +274,13 @@ public class FireworkScreen extends Screen {
             }
             rebuildFiltered();
             drawMain(graphics);
+            this.viewport.updateFrame(Minecraft.getInstance(), mouseX, mouseY, this.width, this.height);
+            if (!hasModalDialog()) {
+                boolean alt = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
+                String pt = this.selectedPoint == PointTarget.LAUNCH ? "发射点" : "爆炸点";
+                String mode = (alt ? "Alt单点(" + pt + ")" : "整体移动(" + pt + ")");
+                this.viewport.drawOverlayHud(graphics, this.font, Minecraft.getInstance(), mode);
+            }
             if (this.loadOpen) {
                 drawLoadDialog(graphics);
             }
@@ -260,63 +344,95 @@ public class FireworkScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void drawMain(GuiGraphicsExtractor g) {
-        int pw = Math.min(820, this.width - 8);
-        int ph = Math.min(460, this.height - 8);
-        if (pw < 300) {
-            pw = Math.max(160, this.width - 4);
-        }
-        if (ph < 220) {
-            ph = Math.max(140, this.height - 4);
-        }
-        int px = (this.width - pw) / 2;
-        int py = (this.height - ph) / 2;
-        int pad = 4;
-        int headerH = 18;
-        int footerH = 34;
-        int timelineH = Math.min(132, Math.max(62, (int) (ph * 0.30)));
-        int upperY = py + headerH + pad;
-        int upperH = Math.max(60, ph - headerH - footerH - pad * 3 - timelineH);
-        int leftW = Math.min(250, Math.max(140, pw * 31 / 100));
-        int rightX = px + pad + leftW + pad;
-        int rightW = Math.max(100, px + pw - pad - rightX);
+        int pad = 3;
+        int topH = 18;
+        this.topBarH = topH;
+        boolean hidden = this.viewport.panelsHidden();
+        this.dockLeftW = hidden || this.collapseLeft ? 0 : Math.min(220, Math.max(150, this.width * 22 / 100));
+        this.dockRightW = hidden || this.collapseRight ? 0 : Math.min(230, Math.max(165, this.width * 24 / 100));
+        this.dockBottomH = hidden || this.collapseBottom ? 0 : Math.min(132, Math.max(92, (int) (this.height * 0.27)));
 
-        Ui.frame(g, px, py, pw, ph, Ui.PANEL_BG, Ui.BORDER);
-        g.fill(px + 1, py + 1, px + pw - 1, py + headerH, 0xFF1A2030);
-        Ui.textShadow(g, this.font, "烟花秀", px + pad, py + 4, Ui.ACCENT2);
+        // Top toolbar (Axiom-style compact bar)
+        g.fill(0, 0, this.width, topH, 0xE0141924);
+        g.fill(0, topH - 1, this.width, topH, Ui.BORDER);
+        Ui.textShadow(g, this.font, "烟花秀", pad + 1, 5, Ui.ACCENT2);
 
-        int nameX = px + pad + 46;
-        int nameW = Math.min(130, Math.max(60, pw / 5));
+        int bx = pad + 40;
+        int nameW = Math.min(96, Math.max(54, this.width / 8));
         boolean editingName = "NAME".equals(this.editKey);
-        drawValueBox(g, nameX, py + 3, nameW, 12, "NAME", editingName ? this.editBuffer : this.show.name, 0);
-        hot("e:NAME", nameX, py + 3, nameW, 12);
+        drawValueBox(g, bx, 3, nameW, 12, "NAME", editingName ? this.editBuffer : this.show.name, 0);
+        hot("e:NAME", bx, 3, nameW, 12);
+        bx += nameW + 4;
+
+        boolean altHeld = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
+        bx = topPill(g, bx, 3, altHeld ? "模式:单点(Alt)" : "模式:整体", "vp:solo", altHeld);
+        String ptLabel = this.selectedPoint == PointTarget.LAUNCH ? "点位:发射" : "点位:爆炸";
+        bx = topPill(g, bx, 3, ptLabel, "vp:pt", this.selectedPoint == PointTarget.LAUNCH);
+        bx = topPill(g, bx, 3, this.showAllTrajectories ? "轨迹:全显" : "轨迹:选中", "vp:traj", this.showAllTrajectories);
+        bx = topPill(g, bx, 3, "聚焦F", "vp:focus", false);
+        bx = topPill(g, bx, 3, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
+
+        int rightCtrlX = this.width - 66;
+        topPill(g, rightCtrlX, 3, this.collapseLeft ? "+左" : "-左", "vp:cl", !this.collapseLeft);
+        topPill(g, rightCtrlX + 22, 3, this.collapseBottom ? "+下" : "-下", "vp:cb", !this.collapseBottom);
+        topPill(g, rightCtrlX + 44, 3, this.collapseRight ? "+右" : "-右", "vp:cr", !this.collapseRight);
 
         String info;
         int infoColor;
         if (ShowRunner.isPlaying()) {
             int age = ShowRunner.age();
             int duration = Math.max(1, ShowRunner.duration());
-            info = "播放中 " + Ui.fmt(age / 20.0, 1) + "s / " + Ui.fmt(duration / 20.0, 1) + "s";
+            info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
             infoColor = Ui.OK;
         } else if (this.statusTicks > 0) {
             info = this.status;
             infoColor = Ui.WARN;
         } else {
-            info = "镜头 " + this.show.shots.size() + " · " + Ui.fmt(this.show.durationTicks() / 20.0, 1) + "s"
-                    + (this.show.loop ? " · 循环" : "") + " · 共 " + FireworkRegistry.count() + " 种";
+            info = this.show.shots.size() + "发 · " + Ui.fmt(this.show.durationTicks() / 20.0, 1) + "s";
             infoColor = Ui.TEXT_DIM;
         }
-        String fittedInfo = Ui.fit(this.font, info, Math.max(0, pw - (nameX - px) - nameW - pad * 2 - 4));
-        Ui.text(g, this.font, fittedInfo, px + pw - pad - this.font.width(fittedInfo), py + 4, infoColor);
+        int infoAvail = rightCtrlX - bx - 6;
+        if (infoAvail > 24) {
+            String fittedInfo = Ui.fit(this.font, info, infoAvail);
+            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - this.font.width(fittedInfo), 5, infoColor);
+        }
 
-        drawLibrary(g, px + pad, upperY, leftW, upperH);
-        drawEditor(g, rightX, upperY, rightW, upperH);
+        int sideH = Math.max(60, this.height - topH - this.dockBottomH);
+        if (this.dockLeftW > 0) {
+            drawLibrary(g, 0, topH, this.dockLeftW, sideH);
+        } else {
+            this.libraryPanelW = 0;
+            this.presetListH = 0;
+        }
+        if (this.dockRightW > 0) {
+            drawEditor(g, this.width - this.dockRightW, topH, this.dockRightW, sideH);
+        } else {
+            this.editorPanelW = 0;
+            this.editorH = 0;
+        }
+        if (this.dockBottomH > 0) {
+            int by = this.height - this.dockBottomH;
+            int footerH = 34;
+            int tlH = Math.max(54, this.dockBottomH - footerH - 2);
+            g.fill(0, by, this.width, this.height, 0xDF131722);
+            drawTimeline(g, 0, by, this.width, tlH);
+            int fy = this.height - footerH;
+            g.fill(0, fy, this.width, this.height, 0xEB151A25);
+            g.fill(0, fy, this.width, fy + 1, Ui.BORDER);
+            drawFooter(g, pad, fy + 2, this.width - pad * 2);
+        } else {
+            this.timelineW = 0;
+            this.timelineH = 0;
+        }
+    }
 
-        int tlY = upperY + upperH + pad;
-        drawTimeline(g, px + pad, tlY, pw - pad * 2, timelineH);
-
-        int fy = py + ph - footerH;
-        g.fill(px + 1, fy, px + pw - 1, py + ph - 1, 0xFF161B26);
-        drawFooter(g, px + pad, fy + 2, pw - pad * 2);
+    private int topPill(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
+        int w = this.font.width(label) + 8;
+        boolean hov = hover(x, y, w, 12);
+        Ui.frame(g, x, y, w, 12, active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN), active ? Ui.ACCENT2 : Ui.BORDER);
+        Ui.text(g, this.font, label, x + 4, y + 2, active ? 0xFFFFFFFF : Ui.TEXT);
+        hot(id, x, y, w, 12);
+        return x + w + 2;
     }
 
     private void drawLibrary(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -418,8 +534,8 @@ public class FireworkScreen extends Screen {
         boolean textShot = shot.preset().family == FireworkFamily.TEXT;
         boolean colorOn = !shot.colorFrames.isEmpty();
         int frames = shot.colorFrames.size();
-        int rows = 3 + (textShot ? 1 : 0) + 3 + 6 + 6 + 3 + 1 + frames + (colorOn && frames < 5 ? 1 : 0) + 1;
-        int contentHeight = rows * 12 + 7 * 11 + 10;
+        int rows = 3 + (textShot ? 1 : 0) + 3 + 10 + 6 + 3 + 1 + frames + (colorOn && frames < 5 ? 1 : 0) + 1;
+        int contentHeight = rows * 12 + 8 * 11 + 10;
         this.editorMaxScroll = Math.max(0, contentHeight - listH);
         if (this.editorScroll > this.editorMaxScroll) {
             this.editorScroll = this.editorMaxScroll;
@@ -453,10 +569,24 @@ public class FireworkScreen extends Screen {
         ry = valueRow(g, innerX, ry, innerW, labelW, "时长", "DURATION", shot.duration > 0 ? Ui.fmt(shot.duration / 20.0, 1) + "s" : "自动");
         ry = valueRow(g, innerX, ry, innerW, labelW, "尺寸", "SCALE", Ui.fmt(shot.scale, 2));
 
-        ry = section(g, innerX, ry, innerW, "位置");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "偏移 X", "X", Ui.fmt(shot.offX, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "偏移 Y", "Y", Ui.fmt(shot.offY, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "偏移 Z", "Z", Ui.fmt(shot.offZ, 1));
+        ry = section(g, innerX, ry, innerW, "爆炸位置");
+        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 X", "X", Ui.fmt(shot.offX, 1));
+        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 Y", "Y", Ui.fmt(shot.offY, 1));
+        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 Z", "Z", Ui.fmt(shot.offZ, 1));
+
+        ry = section(g, innerX, ry, innerW, "发射位置" + (shot.customLaunch ? " (自定义)" : " (贴地)"));
+        double[] lpOff = resolvedLaunchOffset(shot);
+        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 X", "LX", Ui.fmt(lpOff[0], 1));
+        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 Y", "LY", Ui.fmt(lpOff[1], 1));
+        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 Z", "LZ", Ui.fmt(lpOff[2], 1));
+        if (inEditorView(ry)) {
+            boolean rstHov = hover(innerX, ry, innerW, 11) && inEditor();
+            Ui.button(g, this.font, innerX, ry, innerW, 11, "重置发射到地面", rstHov, shot.customLaunch);
+            if (shot.customLaunch) {
+                hot("act:resetlaunch", innerX, ry, innerW, 11);
+            }
+        }
+        ry += 12;
         ry = valueRow(g, innerX, ry, innerW, labelW, "随机 X", "JX", Ui.fmt(shot.spreadX, 1));
         ry = valueRow(g, innerX, ry, innerW, labelW, "随机 Y", "JY", Ui.fmt(shot.spreadY, 1));
         ry = valueRow(g, innerX, ry, innerW, labelW, "随机 Z", "JZ", Ui.fmt(shot.spreadZ, 1));
@@ -553,16 +683,17 @@ public class FireworkScreen extends Screen {
         hot("act:previewshow", stashX, y + 1, 30, 11);
         hot("act:stash", stashX + 32, y + 1, 30, 11);
         hot("act:stashload", stashX + 64, y + 1, 30, 11);
-        int zoomX = x + w - 46;
+        int zoomX = x + w - 62;
         Ui.button(g, this.font, zoomX, y + 1, 12, 11, "-", hover(zoomX, y + 1, 12, 11), true);
-        Ui.button(g, this.font, zoomX + 30, y + 1, 12, 11, "+", hover(zoomX + 30, y + 1, 12, 11), true);
+        Ui.button(g, this.font, zoomX + 46, y + 1, 12, 11, "+", hover(zoomX + 46, y + 1, 12, 11), true);
         hot("tl:zoomout", zoomX, y + 1, 12, 11);
-        hot("tl:zoomin", zoomX + 30, y + 1, 12, 11);
+        hot("tl:zoomin", zoomX + 46, y + 1, 12, 11);
         int end = timelineEnd();
         int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
         span = Math.max(40, span);
         this.timelineOffset = clamp(this.timelineOffset, 0, Math.max(0, end - span));
-        Ui.text(g, this.font, Ui.fmt(span / 20.0, 1) + "s", zoomX + 14, y + 3, Ui.TEXT_DIM);
+        String spanTxt = Ui.fmt(span / 20.0, 1) + "s";
+        Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - this.font.width(spanTxt)) / 2, y + 3, Ui.TEXT_DIM);
 
         Shot selInfo = selectedShot();
         if (selInfo != null) {
@@ -928,7 +1059,7 @@ public class FireworkScreen extends Screen {
                 return new int[]{this.timelineX, this.timelineY, this.timelineW, this.timelineH};
             }
             case 2 -> {
-                return new int[]{this.editorScrollRect[0] - 300, this.editorY, 300, this.editorH};
+                return new int[]{Math.max(0, this.editorPanelX), this.editorY, Math.max(60, this.editorPanelW), Math.max(40, this.editorH)};
             }
             case 3, 4 -> {
                 for (Hot hot : this.hots) {
@@ -1339,12 +1470,13 @@ public class FireworkScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() != 0) {
-            return true;
-        }
         double mx = event.x();
         double my = event.y();
+        Minecraft client = Minecraft.getInstance();
         if (this.pickerOpen) {
+            if (event.button() != 0) {
+                return true;
+            }
             if (this.editKey != null) {
                 commitEdit();
             }
@@ -1372,6 +1504,9 @@ public class FireworkScreen extends Screen {
             return true;
         }
         if (this.shortcutsOpen) {
+            if (event.button() != 0) {
+                return true;
+            }
             for (int i = this.hots.size() - 1; i >= 0; i--) {
                 Hot hot = this.hots.get(i);
                 if (!hot.id.startsWith("sc:")) {
@@ -1385,6 +1520,9 @@ public class FireworkScreen extends Screen {
             return true;
         }
         if (this.aiOpen) {
+            if (event.button() != 0) {
+                return true;
+            }
             for (int i = this.hots.size() - 1; i >= 0; i--) {
                 Hot hot = this.hots.get(i);
                 if (!hot.id.startsWith("ai:")) {
@@ -1398,6 +1536,9 @@ public class FireworkScreen extends Screen {
             return true;
         }
         if (this.exportOpen || this.exportChoiceOpen) {
+            if (event.button() != 0) {
+                return true;
+            }
             if (this.editKey != null) {
                 commitEdit();
             }
@@ -1413,25 +1554,34 @@ public class FireworkScreen extends Screen {
             }
             return true;
         }
+        if (!this.loadOpen && this.viewport.mouseClicked(client, event, this.width, this.height)) {
+            if (this.editKey != null) {
+                commitEdit();
+            }
+            return true;
+        }
+        if (event.button() != 0) {
+            return true;
+        }
         if (this.editKey != null) {
             commitEdit();
         }
-        if (inRect(this.libraryScrollRect, mx, my)) {
+        if (!this.loadOpen && inRect(this.libraryScrollRect, mx, my)) {
             this.scrollDrag = 1;
             updateScroll(1, mx, my);
             return true;
         }
-        if (inRect(this.editorScrollRect, mx, my)) {
+        if (!this.loadOpen && inRect(this.editorScrollRect, mx, my)) {
             this.scrollDrag = 2;
             updateScroll(2, mx, my);
             return true;
         }
-        if (inRect(this.timelineScrollRect, mx, my)) {
+        if (!this.loadOpen && inRect(this.timelineScrollRect, mx, my)) {
             this.scrollDrag = 3;
             updateScroll(3, mx, my);
             return true;
         }
-        if (mx >= this.timelineTrackX && mx < this.timelineTrackX + this.timelineTrackW
+        if (!this.loadOpen && this.timelineW > 0 && mx >= this.timelineTrackX && mx < this.timelineTrackX + this.timelineTrackW
                 && my >= this.timelineTrackY + 8 && my < this.timelineTrackY + this.timelineH - 4) {
             int index = clipAt(mx, my);
             if (index >= 0) {
@@ -1508,6 +1658,9 @@ public class FireworkScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
+            return true;
+        }
         if (this.scrollDrag > 0) {
             updateScroll(this.scrollDrag, event.x(), event.y());
             return true;
@@ -1527,6 +1680,9 @@ public class FireworkScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (this.viewport.mouseReleased(event)) {
+            return true;
+        }
         if (this.scrollDrag > 0) {
             this.scrollDrag = 0;
             return true;
@@ -1568,10 +1724,13 @@ public class FireworkScreen extends Screen {
             this.editorScroll = clamp(this.editorScroll - delta, 0, this.editorMaxScroll);
             return true;
         }
-        if (my >= this.timelineY && my < this.timelineY + this.timelineH) {
+        if (this.dockBottomH > 0 && my >= this.timelineY && my < this.timelineY + this.timelineH) {
             int end = timelineEnd();
             int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
             this.timelineOffset = clamp(this.timelineOffset + (int) (delta * 4.0), 0, Math.max(0, end - span));
+            return true;
+        }
+        if (this.viewport.mouseScrolled(mx, my, scrollY)) {
             return true;
         }
         return true;
@@ -1689,11 +1848,10 @@ public class FireworkScreen extends Screen {
             }
             return true;
         }
+        if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
+            return true;
+        }
         if (event.isEscape()) {
-            if (this.aiOpen) {
-                this.aiOpen = false;
-                return true;
-            }
             if (this.aiOpen) {
                 this.aiOpen = false;
                 return true;
@@ -1718,6 +1876,12 @@ public class FireworkScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean keyReleased(KeyEvent event) {
+        this.viewport.keyReleased(event);
+        return super.keyReleased(event);
     }
 
     @Override
@@ -1756,6 +1920,21 @@ public class FireworkScreen extends Screen {
     private void action(String id) {
         if (shouldSnapshot(id)) {
             pushUndo();
+        }
+        if (id.startsWith("vp:")) {
+            switch (id.substring(3)) {
+                case "solo" -> this.soloPointMode = !this.soloPointMode;
+                case "pt" -> this.selectedPoint = this.selectedPoint == PointTarget.BURST ? PointTarget.LAUNCH : PointTarget.BURST;
+                case "traj" -> this.showAllTrajectories = !this.showAllTrajectories;
+                case "focus" -> EditorCamera.focusOn(new ShotViewportAdapter().focusTarget());
+                case "tab" -> this.viewport.togglePanelsHidden();
+                case "cl" -> this.collapseLeft = !this.collapseLeft;
+                case "cb" -> this.collapseBottom = !this.collapseBottom;
+                case "cr" -> this.collapseRight = !this.collapseRight;
+                default -> {
+                }
+            }
+            return;
         }
         if (id.equals("sc:close")) {
             this.shortcutsOpen = false;
@@ -2208,6 +2387,14 @@ public class FireworkScreen extends Screen {
                 }
             }
             case "tutorial" -> startGuide();
+            case "resetlaunch" -> {
+                Shot shot = selectedShot();
+                if (shot != null) {
+                    pushUndo();
+                    shot.customLaunch = false;
+                    status("已重置发射点到地面");
+                }
+            }
             case "back" -> client.setScreen(new PanelScreen());
             case "close" -> this.onClose();
             default -> {
@@ -2241,6 +2428,18 @@ public class FireworkScreen extends Screen {
                     case "X" -> shot.offX += direction * 0.5;
                     case "Y" -> shot.offY += direction * 0.5;
                     case "Z" -> shot.offZ += direction * 0.5;
+                    case "LX" -> {
+                        ensureCustomLaunch(shot);
+                        shot.launchX = clamp(shot.launchX + direction * 0.5, -160, 160);
+                    }
+                    case "LY" -> {
+                        ensureCustomLaunch(shot);
+                        shot.launchY = clamp(shot.launchY + direction * 0.5, -64, 160);
+                    }
+                    case "LZ" -> {
+                        ensureCustomLaunch(shot);
+                        shot.launchZ = clamp(shot.launchZ + direction * 0.5, -160, 160);
+                    }
                     case "JX" -> shot.spreadX = clamp(shot.spreadX + direction, 0, 64);
                     case "JY" -> shot.spreadY = clamp(shot.spreadY + direction, 0, 64);
                     case "JZ" -> shot.spreadZ = clamp(shot.spreadZ + direction, 0, 64);
@@ -2283,6 +2482,9 @@ public class FireworkScreen extends Screen {
                 case "X" -> Ui.fmt(shot.offX, 1);
                 case "Y" -> Ui.fmt(shot.offY, 1);
                 case "Z" -> Ui.fmt(shot.offZ, 1);
+                case "LX" -> Ui.fmt(resolvedLaunchOffset(shot)[0], 1);
+                case "LY" -> Ui.fmt(resolvedLaunchOffset(shot)[1], 1);
+                case "LZ" -> Ui.fmt(resolvedLaunchOffset(shot)[2], 1);
                 case "JX" -> Ui.fmt(shot.spreadX, 1);
                 case "JY" -> Ui.fmt(shot.spreadY, 1);
                 case "JZ" -> Ui.fmt(shot.spreadZ, 1);
@@ -2383,6 +2585,24 @@ public class FireworkScreen extends Screen {
             case "Z" -> {
                 if (shot != null) {
                     shot.offZ = value;
+                }
+            }
+            case "LX" -> {
+                if (shot != null) {
+                    ensureCustomLaunch(shot);
+                    shot.launchX = clamp(value, -160, 160);
+                }
+            }
+            case "LY" -> {
+                if (shot != null) {
+                    ensureCustomLaunch(shot);
+                    shot.launchY = clamp(value, -64, 160);
+                }
+            }
+            case "LZ" -> {
+                if (shot != null) {
+                    ensureCustomLaunch(shot);
+                    shot.launchZ = clamp(value, -160, 160);
                 }
             }
             case "JX" -> {
@@ -2559,6 +2779,246 @@ public class FireworkScreen extends Screen {
         }
         this.dragShot.time = (int) clamp(this.dragShot.time + ticks, 0, 36000);
         this.dragShot = null;
+    }
+
+    public int[] devViewportRect() {
+        return viewportRect();
+    }
+
+    public boolean devSelectPoint(boolean launch) {
+        this.selectedPoint = launch ? PointTarget.LAUNCH : PointTarget.BURST;
+        return true;
+    }
+
+    public boolean devViewportGizmoDrag(double dx, double dy, double dz, boolean altSolo, boolean ctrlSnap) {
+        if (selectedShot() == null) {
+            return false;
+        }
+        ShotViewportAdapter adapter = new ShotViewportAdapter();
+        adapter.beginDrag(altSolo);
+        adapter.applyDragDelta(dx, dy, dz, altSolo, ctrlSnap);
+        adapter.endDrag();
+        return true;
+    }
+
+    private double[] resolvedLaunchOffset(Shot shot) {
+        if (shot.customLaunch) {
+            return new double[]{shot.launchX, shot.launchY, shot.launchZ};
+        }
+        Minecraft client = Minecraft.getInstance();
+        double[] base = ShowRunner.resolveOrigin(client, this.show);
+        double[] lp = ShowRunner.shotLaunchPosition(client, base, shot);
+        return new double[]{lp[0] - base[0], lp[1] - base[1], lp[2] - base[2]};
+    }
+
+    private void ensureCustomLaunch(Shot shot) {
+        if (!shot.customLaunch) {
+            double[] lpOff = resolvedLaunchOffset(shot);
+            shot.launchX = lpOff[0];
+            shot.launchY = lpOff[1];
+            shot.launchZ = lpOff[2];
+            shot.customLaunch = true;
+        }
+    }
+
+    @Override
+    public void renderWorldGizmos(Minecraft client, Camera camera) {
+        if (client == null || client.level == null) {
+            return;
+        }
+        double[] base = ShowRunner.resolveOrigin(client, this.show);
+        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.25, 0xFF88CCFF, 0x4488CCFF, "原点", true);
+
+        for (int i = 0; i < this.show.shots.size(); i++) {
+            Shot shot = this.show.shots.get(i);
+            if (!shot.enabled) {
+                continue;
+            }
+            boolean sel = i == this.selectedShot;
+            if (!sel && !this.showAllTrajectories) {
+                continue;
+            }
+            FireworkPreset preset = shot.preset();
+            int rgb = preset == null ? 0xFFFFFF : (preset.color1 & 0xFFFFFF);
+            double[] burst = ShowRunner.shotBurstPosition(base, shot);
+            double[] launch = ShowRunner.shotLaunchPosition(client, base, shot);
+
+            int lineArgb = sel ? 0xFFFFD84D : (0x66000000 | rgb);
+            GizmoRenderer.drawParabola(launch, burst, lineArgb, sel ? 2.8f : 1.4f, true);
+
+            double bSize = sel ? 0.36 : 0.20;
+            int bStroke = sel ? 0xFFFFFFFF : (0xCC000000 | rgb);
+            int bFill = (sel ? 0xAA000000 : 0x55000000) | rgb;
+            GizmoRenderer.drawMarker(new Vec3(burst[0], burst[1], burst[2]), bSize, bStroke, bFill,
+                    sel ? ("#" + (i + 1) + " 爆") : null, true);
+
+            double lSize = sel ? 0.30 : 0.16;
+            int lStroke = sel ? 0xFF34E5FF : 0xAA34E5FF;
+            int lFill = sel ? 0x9934E5FF : 0x4434E5FF;
+            GizmoRenderer.drawMarker(new Vec3(launch[0], launch[1], launch[2]), lSize, lStroke, lFill,
+                    sel ? ("#" + (i + 1) + (shot.customLaunch ? " 射" : " 地")) : null, true);
+        }
+
+        Shot selShot = selectedShot();
+        if (selShot != null) {
+            double[] anchorArr = this.selectedPoint == PointTarget.LAUNCH
+                    ? ShowRunner.shotLaunchPosition(client, base, selShot)
+                    : ShowRunner.shotBurstPosition(base, selShot);
+            Vec3 anchor = new Vec3(anchorArr[0], anchorArr[1], anchorArr[2]);
+            double scale = GizmoMath.gizmoScale(camera, anchor);
+            String tag = this.selectedPoint == PointTarget.LAUNCH ? "发射位置" : "爆炸位置";
+            GizmoRenderer.drawTranslateGizmo(anchor, scale, this.viewport.hoveredHandle(), this.viewport.activeHandle(), tag);
+        }
+    }
+
+    private final class ShotViewportAdapter implements ViewportController.TargetAdapter {
+        @Override
+        public Vec3 gizmoAnchor() {
+            Shot shot = selectedShot();
+            if (shot == null) {
+                return null;
+            }
+            Minecraft client = Minecraft.getInstance();
+            double[] base = ShowRunner.resolveOrigin(client, show);
+            double[] p = selectedPoint == PointTarget.LAUNCH
+                    ? ShowRunner.shotLaunchPosition(client, base, shot)
+                    : ShowRunner.shotBurstPosition(base, shot);
+            return new Vec3(p[0], p[1], p[2]);
+        }
+
+        @Override
+        public void beginDrag(boolean altHeld) {
+            Shot shot = selectedShot();
+            if (shot == null) {
+                return;
+            }
+            pushUndo();
+            snapShot = shot;
+            snapOrigOffX = shot.offX;
+            snapOrigOffY = shot.offY;
+            snapOrigOffZ = shot.offZ;
+            snapOrigCustomLaunch = shot.customLaunch;
+            snapOrigLaunchX = shot.launchX;
+            snapOrigLaunchY = shot.launchY;
+            snapOrigLaunchZ = shot.launchZ;
+            double[] lp = resolvedLaunchOffset(shot);
+            snapOrigResolvedLaunchX = lp[0];
+            snapOrigResolvedLaunchY = lp[1];
+            snapOrigResolvedLaunchZ = lp[2];
+        }
+
+        @Override
+        public void applyDragDelta(double dx, double dy, double dz, boolean altHeld, boolean snap) {
+            Shot shot = snapShot;
+            if (shot == null) {
+                return;
+            }
+            boolean solo = altHeld || soloPointMode;
+            if (!solo) {
+                double px = selectedPoint == PointTarget.LAUNCH ? snapOrigResolvedLaunchX : snapOrigOffX;
+                double py = selectedPoint == PointTarget.LAUNCH ? snapOrigResolvedLaunchY : snapOrigOffY;
+                double pz = selectedPoint == PointTarget.LAUNCH ? snapOrigResolvedLaunchZ : snapOrigOffZ;
+                double adx = (snap ? GizmoMath.snap(px + dx, 0.5) : px + dx) - px;
+                double ady = (snap ? GizmoMath.snap(py + dy, 0.5) : py + dy) - py;
+                double adz = (snap ? GizmoMath.snap(pz + dz, 0.5) : pz + dz) - pz;
+                shot.offX = snapOrigOffX + adx;
+                shot.offY = snapOrigOffY + ady;
+                shot.offZ = snapOrigOffZ + adz;
+                shot.customLaunch = true;
+                shot.launchX = snapOrigResolvedLaunchX + adx;
+                shot.launchY = snapOrigResolvedLaunchY + ady;
+                shot.launchZ = snapOrigResolvedLaunchZ + adz;
+            } else {
+                shot.customLaunch = true;
+                if (selectedPoint == PointTarget.LAUNCH) {
+                    shot.offX = snapOrigOffX;
+                    shot.offY = snapOrigOffY;
+                    shot.offZ = snapOrigOffZ;
+                    shot.launchX = snap ? GizmoMath.snap(snapOrigResolvedLaunchX + dx, 0.5) : snapOrigResolvedLaunchX + dx;
+                    shot.launchY = snap ? GizmoMath.snap(snapOrigResolvedLaunchY + dy, 0.5) : snapOrigResolvedLaunchY + dy;
+                    shot.launchZ = snap ? GizmoMath.snap(snapOrigResolvedLaunchZ + dz, 0.5) : snapOrigResolvedLaunchZ + dz;
+                } else {
+                    shot.offX = snap ? GizmoMath.snap(snapOrigOffX + dx, 0.5) : snapOrigOffX + dx;
+                    shot.offY = snap ? GizmoMath.snap(snapOrigOffY + dy, 0.5) : snapOrigOffY + dy;
+                    shot.offZ = snap ? GizmoMath.snap(snapOrigOffZ + dz, 0.5) : snapOrigOffZ + dz;
+                    shot.launchX = snapOrigResolvedLaunchX;
+                    shot.launchY = snapOrigResolvedLaunchY;
+                    shot.launchZ = snapOrigResolvedLaunchZ;
+                }
+            }
+            shot.clampValues();
+        }
+
+        @Override
+        public void cancelDrag() {
+            Shot shot = snapShot;
+            if (shot != null) {
+                shot.offX = snapOrigOffX;
+                shot.offY = snapOrigOffY;
+                shot.offZ = snapOrigOffZ;
+                shot.customLaunch = snapOrigCustomLaunch;
+                shot.launchX = snapOrigLaunchX;
+                shot.launchY = snapOrigLaunchY;
+                shot.launchZ = snapOrigLaunchZ;
+                snapShot = null;
+            }
+        }
+
+        @Override
+        public void endDrag() {
+            snapShot = null;
+        }
+
+        @Override
+        public boolean pickWorldObject(Camera camera, double mx, double my, int guiW, int guiH) {
+            Minecraft client = Minecraft.getInstance();
+            double[] base = ShowRunner.resolveOrigin(client, show);
+            double bestDist = 16.0;
+            int bestShot = -1;
+            PointTarget bestPoint = PointTarget.BURST;
+            for (int i = 0; i < show.shots.size(); i++) {
+                Shot s = show.shots.get(i);
+                if (!s.enabled) {
+                    continue;
+                }
+                double[] b = ShowRunner.shotBurstPosition(base, s);
+                double[] bp = GizmoMath.project(camera, new Vec3(b[0], b[1], b[2]), guiW, guiH);
+                if (bp != null) {
+                    double d = Math.hypot(mx - bp[0], my - bp[1]);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestShot = i;
+                        bestPoint = PointTarget.BURST;
+                    }
+                }
+                double[] l = ShowRunner.shotLaunchPosition(client, base, s);
+                double[] lp = GizmoMath.project(camera, new Vec3(l[0], l[1], l[2]), guiW, guiH);
+                if (lp != null) {
+                    double d = Math.hypot(mx - lp[0], my - lp[1]);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestShot = i;
+                        bestPoint = PointTarget.LAUNCH;
+                    }
+                }
+            }
+            if (bestShot >= 0) {
+                selectedShot = bestShot;
+                selectedPoint = bestPoint;
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public Vec3 focusTarget() {
+            Vec3 a = gizmoAnchor();
+            if (a != null) {
+                return a;
+            }
+            double[] base = ShowRunner.resolveOrigin(Minecraft.getInstance(), show);
+            return new Vec3(base[0], base[1], base[2]);
+        }
     }
 
     private record Hot(String id, int x, int y, int w, int h) {

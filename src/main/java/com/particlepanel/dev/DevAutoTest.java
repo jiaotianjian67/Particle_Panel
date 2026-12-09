@@ -127,6 +127,10 @@ public final class DevAutoTest {
             wheelTest(client);
             return;
         }
+        if (MODE.equals("viewport")) {
+            viewportTest(client);
+            return;
+        }
         switch (phase) {
             case 0 -> {
                 if (ticks > 80) {
@@ -1102,6 +1106,104 @@ public final class DevAutoTest {
             screen.mouseScrolled(420, 220, 0, -3);
             log("wheel test editor2 " + before2 + " -> " + screen.devEditorScroll());
             done = true;
+        }
+    }
+
+    private static void viewportTest(Minecraft client) {
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 70 && client.screen == null) {
+                    client.setScreen(new com.particlepanel.ui.FireworkScreen());
+                    phase = 1;
+                    ticks = 0;
+                }
+            }
+            case 1 -> {
+                if (ticks > 20 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
+                    int[] vp = fw.devViewportRect();
+                    log("viewport firework open camActive=" + camActive + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3]);
+                    if (!camActive || vp[2] <= 100 || vp[3] <= 100) {
+                        log("viewport FAIL: invalid firework viewport or inactive camera");
+                        done = true;
+                        return;
+                    }
+                    shot(client, "viewport_firework.png");
+
+                    Shot sel = fw.devShow().shots.get(0);
+                    double origBurstX = sel.offX;
+                    double origBurstY = sel.offY;
+                    double origBurstZ = sel.offZ;
+                    fw.devViewportGizmoDrag(4.3, 2.2, -1.7, false, false);
+                    boolean wholeOk = Math.abs((sel.offX - origBurstX) - 4.3) < 1e-6
+                            && Math.abs((sel.offY - origBurstY) - 2.2) < 1e-6
+                            && Math.abs((sel.offZ - origBurstZ) - (-1.7)) < 1e-6
+                            && sel.customLaunch;
+                    double afterWholeBurstX = sel.offX;
+                    double afterWholeLaunchX = sel.launchX;
+
+                    fw.devSelectPoint(true);
+                    fw.devViewportGizmoDrag(5.23, 0.0, 3.78, true, true);
+                    double snapCheckX = Math.abs(sel.launchX * 2.0 - Math.round(sel.launchX * 2.0));
+                    double snapCheckZ = Math.abs(sel.launchZ * 2.0 - Math.round(sel.launchZ * 2.0));
+                    boolean soloSnapOk = sel.customLaunch
+                            && Math.abs(sel.offX - afterWholeBurstX) < 1e-6
+                            && Math.abs(sel.launchX - afterWholeLaunchX) > 1.0
+                            && snapCheckX < 1e-6 && snapCheckZ < 1e-6;
+
+                    double[] lPt = {sel.launchX, sel.launchY, sel.launchZ};
+                    double[] bPt = {sel.offX, sel.offY, sel.offZ};
+                    double[] mid = com.particlepanel.viewport.GizmoMath.evalParabola(lPt, bPt, 0.5);
+                    boolean parabolaOk = mid[1] > (lPt[1] + bPt[1]) * 0.5 + 0.1;
+
+                    log("viewport drag wholeOk=" + wholeOk + " soloSnapOk=" + soloSnapOk + " parabolaOk=" + parabolaOk);
+                    if (!wholeOk || !soloSnapOk || !parabolaOk) {
+                        log("viewport FAIL: gizmo drag or parabola assertion failed");
+                        done = true;
+                        return;
+                    }
+                    fw.devClick("act:play");
+                    phase = 2;
+                    ticks = 0;
+                }
+            }
+            case 2 -> {
+                if (ticks > 32) {
+                    shot(client, "viewport_parabola.png");
+                    if (client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                        fw.devClick("act:stop");
+                    }
+                    client.setScreen(new com.particlepanel.ui.PanelScreen());
+                    phase = 3;
+                    ticks = 0;
+                }
+            }
+            case 3 -> {
+                if (ticks > 20 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
+                    int[] vp = ps.viewportRect();
+                    boolean layerMoved = ps.devViewportGizmoDrag(2.34, 1.12, -0.78, false, true);
+                    log("viewport panel camActive=" + camActive + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
+                    shot(client, "viewport_panel.png");
+                    ps.onClose();
+                    phase = 4;
+                    ticks = 0;
+                }
+            }
+            case 4 -> {
+                if (ticks > 5) {
+                    boolean camOff = !com.particlepanel.viewport.EditorCamera.isActive();
+                    log("viewport close camOff=" + camOff);
+                    if (camOff) {
+                        log("viewport test PASSED");
+                    } else {
+                        log("viewport FAIL: camera stayed active after close");
+                    }
+                    done = true;
+                }
+            }
+            default -> {
+            }
         }
     }
 

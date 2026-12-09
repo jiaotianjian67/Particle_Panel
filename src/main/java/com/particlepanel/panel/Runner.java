@@ -277,6 +277,10 @@ public final class Runner {
         });
     }
 
+    public static double[] resolveOrigin(Minecraft client, Scene scene) {
+        return origin(client, scene);
+    }
+
     private static double[] origin(Minecraft client, Scene scene) {
         switch (scene.originMode) {
             case MANUAL:
