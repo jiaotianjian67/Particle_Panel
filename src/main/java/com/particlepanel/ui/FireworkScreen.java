@@ -76,6 +76,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int selectedShot;
     private int categoryIndex;
     private int festivalIndex;
+    private int lastFilteredCategory = -1;
+    private int lastFilteredFestival = -1;
     private int presetScroll;
     private int presetMaxScroll;
     private int presetListY;
@@ -313,6 +315,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void rebuildFiltered() {
+        if (!this.filtered.isEmpty() && this.lastFilteredCategory == this.categoryIndex
+                && this.lastFilteredFestival == this.festivalIndex) {
+            return;
+        }
+        this.lastFilteredCategory = this.categoryIndex;
+        this.lastFilteredFestival = this.festivalIndex;
         this.filtered.clear();
         if (this.categoryIndex <= 0) {
             this.filtered.addAll(FireworkRegistry.all());

@@ -8,6 +8,8 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Detached Axiom / Blender style editor camera used while {@link ViewportScreen} is open.
+ * Uses frame-rate independent smoothing for 60-144+ FPS motion and safe initial offset
+ * away from the player's head.
  */
 public final class EditorCamera {
     private static boolean active;
@@ -19,7 +21,17 @@ public final class EditorCamera {
     private static double focusX;
     private static double focusY;
     private static double focusZ;
+    private static double targetFocusX;
+    private static double targetFocusY;
+    private static double targetFocusZ;
+    private static boolean focusSmoothing;
     private static double orbitDist = 36.0;
+    private static double targetOrbitDist = 36.0;
+
+    private static double velX;
+    private static double velY;
+    private static double velZ;
+    private static long lastFrameNanos;
 
     private static boolean flyHeld;
     private static boolean keyW;
@@ -66,46 +78,58 @@ public final class EditorCamera {
 
     public static void activate(Minecraft client, Vec3 initialFocus) {
         clearKeys();
+        velX = 0;
+        velY = 0;
+        velZ = 0;
+        focusSmoothing = false;
+        lastFrameNanos = System.nanoTime();
         if (client == null || client.player == null) {
             active = false;
             return;
         }
         Vec3 eye = client.player.getEyePosition();
-        x = eye.x;
-        y = eye.y;
-        z = eye.z;
-        yaw = client.player.getYRot();
-        pitch = clampPitch(client.player.getXRot());
-        if (initialFocus != null) {
-            focusX = initialFocus.x;
-            focusY = initialFocus.y;
-            focusZ = initialFocus.z;
-            double dx = focusX - x;
-            double dy = focusY - y;
-            double dz = focusZ - z;
-            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (dist >= 1.5) {
-                orbitDist = Math.min(220.0, dist);
-                lookAt(focusX, focusY, focusZ);
-            } else {
-                orbitDist = 24.0;
-                Vec3 fwd = forward();
-                focusX = x + fwd.x * orbitDist;
-                focusY = y + fwd.y * orbitDist;
-                focusZ = z + fwd.z * orbitDist;
-            }
+        Vec3 lookDir = client.player.getLookAngle().normalize();
+        Vec3 focusTarget;
+        Vec3 dir;
+        if (initialFocus != null && initialFocus.distanceTo(eye) >= 0.5) {
+            focusTarget = initialFocus;
+            dir = focusTarget.subtract(eye).normalize();
         } else {
-            orbitDist = 30.0;
-            Vec3 fwd = forward();
-            focusX = x + fwd.x * orbitDist;
-            focusY = y + fwd.y * orbitDist;
-            focusZ = z + fwd.z * orbitDist;
+            dir = lookDir;
+            focusTarget = eye.add(dir.scale(24.0));
         }
+
+        focusX = focusTarget.x;
+        focusY = focusTarget.y;
+        focusZ = focusTarget.z;
+        targetFocusX = focusX;
+        targetFocusY = focusY;
+        targetFocusZ = focusZ;
+
+        // Place camera safely behind and slightly above the player's eye so it never clips the player's head.
+        double eyeToFocus = eye.distanceTo(focusTarget);
+        Vec3 camPos = eyeToFocus < 10.0
+                ? focusTarget.subtract(dir.scale(8.5)).add(0.0, 2.2, 0.0)
+                : eye.subtract(dir.scale(5.0)).add(0.0, 2.2, 0.0);
+        if (camPos.distanceTo(eye) < 4.0) {
+            camPos = eye.subtract(dir.scale(5.0)).add(0.0, 2.2, 0.0);
+        }
+
+        x = camPos.x;
+        y = camPos.y;
+        z = camPos.z;
+        lookAt(focusX, focusY, focusZ);
+        orbitDist = Math.max(2.5, Math.min(220.0, camPos.distanceTo(focusTarget)));
+        targetOrbitDist = orbitDist;
         active = true;
     }
 
     public static void deactivate() {
         active = false;
+        focusSmoothing = false;
+        velX = 0;
+        velY = 0;
+        velZ = 0;
         clearKeys();
     }
 
@@ -153,6 +177,8 @@ public final class EditorCamera {
         if (!active) {
             return;
         }
+        focusSmoothing = false;
+        orbitDist = targetOrbitDist;
         yaw = wrapYaw(yaw + (float) (dx * 0.35));
         pitch = clampPitch(pitch + (float) (dy * 0.35));
         applyOrbitPosition();
@@ -163,6 +189,8 @@ public final class EditorCamera {
         if (!active) {
             return;
         }
+        focusSmoothing = false;
+        orbitDist = targetOrbitDist;
         Vec3 fwd = forward();
         Vec3 rgt = right();
         Vec3 up = rgt.cross(fwd).normalize();
@@ -174,15 +202,17 @@ public final class EditorCamera {
         focusX += delta.x;
         focusY += delta.y;
         focusZ += delta.z;
+        targetFocusX = focusX;
+        targetFocusY = focusY;
+        targetFocusZ = focusZ;
     }
 
-    /** Zooms toward/away from focus point (mouse wheel in viewport). */
+    /** Smoothly zooms toward/away from focus point (mouse wheel in viewport). */
     public static void zoom(double scrollY) {
         if (!active || Math.abs(scrollY) < 1e-6) {
             return;
         }
-        orbitDist = GizmoMath.clamp(orbitDist * Math.pow(0.86, scrollY), 2.5, 220.0);
-        applyOrbitPosition();
+        targetOrbitDist = GizmoMath.clamp(targetOrbitDist * Math.pow(0.84, scrollY), 2.5, 220.0);
     }
 
     /** Rotates camera in place (right mouse drag). */
@@ -190,24 +220,137 @@ public final class EditorCamera {
         if (!active) {
             return;
         }
+        focusSmoothing = false;
         yaw = wrapYaw(yaw + (float) (dx * 0.25));
         pitch = clampPitch(pitch + (float) (dy * 0.25));
         Vec3 fwd = forward();
         focusX = x + fwd.x * orbitDist;
         focusY = y + fwd.y * orbitDist;
         focusZ = z + fwd.z * orbitDist;
+        targetFocusX = focusX;
+        targetFocusY = focusY;
+        targetFocusZ = focusZ;
     }
 
-    /** Moves focus smoothly onto {@code target} while preserving viewing angle. */
+    /** Smoothly glides focus onto {@code target} while preserving viewing angle. */
     public static void focusOn(Vec3 target) {
         if (!active || target == null) {
             return;
         }
-        focusX = target.x;
-        focusY = target.y;
-        focusZ = target.z;
-        orbitDist = GizmoMath.clamp(orbitDist, 8.0, 42.0);
-        applyOrbitPosition();
+        targetFocusX = target.x;
+        targetFocusY = target.y;
+        targetFocusZ = target.z;
+        targetOrbitDist = GizmoMath.clamp(targetOrbitDist, 8.0, 42.0);
+        focusSmoothing = true;
+    }
+
+    /** Per-render-frame smooth camera integration (60-144+ FPS fluid motion). */
+    public static void updateRenderFrame(Minecraft client) {
+        if (!active) {
+            return;
+        }
+        long now = System.nanoTime();
+        double dt = lastFrameNanos == 0L ? (1.0 / 60.0) : Math.max(0.0, Math.min(0.05, (now - lastFrameNanos) / 1_000_000_000.0));
+        lastFrameNanos = now;
+
+        long window = (client != null && client.getWindow() != null) ? client.getWindow().handle() : 0L;
+        if (flyHeld && window != 0L && GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_RIGHT) != GLFW.GLFW_PRESS) {
+            setFlyHeld(false);
+        }
+
+        Vec3 fwd = forward();
+        Vec3 rgt = right();
+        double targetVx = 0.0;
+        double targetVy = 0.0;
+        double targetVz = 0.0;
+
+        if (flyHeld) {
+            boolean w = keyW || (window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_W) == GLFW.GLFW_PRESS);
+            boolean s = keyS || (window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_S) == GLFW.GLFW_PRESS);
+            boolean a = keyA || (window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_A) == GLFW.GLFW_PRESS);
+            boolean d = keyD || (window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_D) == GLFW.GLFW_PRESS);
+            boolean up = keyUp || (window != 0L && (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_E) == GLFW.GLFW_PRESS));
+            boolean dn = keyDown || (window != 0L && (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
+                    || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS));
+            boolean boost = window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS;
+            double speed = boost ? 32.0 : 16.0;
+            if (w) {
+                targetVx += fwd.x * speed;
+                targetVy += fwd.y * speed;
+                targetVz += fwd.z * speed;
+            }
+            if (s) {
+                targetVx -= fwd.x * speed;
+                targetVy -= fwd.y * speed;
+                targetVz -= fwd.z * speed;
+            }
+            if (d) {
+                targetVx += rgt.x * speed;
+                targetVz += rgt.z * speed;
+            }
+            if (a) {
+                targetVx -= rgt.x * speed;
+                targetVz -= rgt.z * speed;
+            }
+            if (up) {
+                targetVy += speed;
+            }
+            if (dn) {
+                targetVy -= speed;
+            }
+        }
+
+        double velAlpha = 1.0 - Math.exp(-18.0 * dt);
+        velX += (targetVx - velX) * velAlpha;
+        velY += (targetVy - velY) * velAlpha;
+        velZ += (targetVz - velZ) * velAlpha;
+
+        if (Math.abs(velX) > 1e-4 || Math.abs(velY) > 1e-4 || Math.abs(velZ) > 1e-4) {
+            focusSmoothing = false;
+            x += velX * dt;
+            y += velY * dt;
+            z += velZ * dt;
+            focusX = x + fwd.x * orbitDist;
+            focusY = y + fwd.y * orbitDist;
+            focusZ = z + fwd.z * orbitDist;
+            targetFocusX = focusX;
+            targetFocusY = focusY;
+            targetFocusZ = focusZ;
+            return;
+        }
+
+        double smoothAlpha = 1.0 - Math.exp(-16.0 * dt);
+        boolean changed = false;
+        if (Math.abs(targetOrbitDist - orbitDist) > 1e-3) {
+            orbitDist += (targetOrbitDist - orbitDist) * smoothAlpha;
+            changed = true;
+        } else if (orbitDist != targetOrbitDist) {
+            orbitDist = targetOrbitDist;
+            changed = true;
+        }
+
+        if (focusSmoothing) {
+            double dfx = targetFocusX - focusX;
+            double dfy = targetFocusY - focusY;
+            double dfz = targetFocusZ - focusZ;
+            if (dfx * dfx + dfy * dfy + dfz * dfz > 1e-4) {
+                focusX += dfx * smoothAlpha;
+                focusY += dfy * smoothAlpha;
+                focusZ += dfz * smoothAlpha;
+                changed = true;
+            } else {
+                focusX = targetFocusX;
+                focusY = targetFocusY;
+                focusZ = targetFocusZ;
+                focusSmoothing = false;
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            applyOrbitPosition();
+        }
     }
 
     public static void tick(Minecraft client) {
@@ -216,48 +359,6 @@ public final class EditorCamera {
         }
         if (client == null || client.level == null || !(client.screen instanceof ViewportScreen)) {
             deactivate();
-            return;
-        }
-        if (!flyHeld) {
-            return;
-        }
-        double speed = 0.65;
-        Vec3 fwd = forward();
-        Vec3 rgt = right();
-        double mx = 0;
-        double my = 0;
-        double mz = 0;
-        if (keyW) {
-            mx += fwd.x * speed;
-            my += fwd.y * speed;
-            mz += fwd.z * speed;
-        }
-        if (keyS) {
-            mx -= fwd.x * speed;
-            my -= fwd.y * speed;
-            mz -= fwd.z * speed;
-        }
-        if (keyD) {
-            mx += rgt.x * speed;
-            mz += rgt.z * speed;
-        }
-        if (keyA) {
-            mx -= rgt.x * speed;
-            mz -= rgt.z * speed;
-        }
-        if (keyUp) {
-            my += speed;
-        }
-        if (keyDown) {
-            my -= speed;
-        }
-        if (mx != 0 || my != 0 || mz != 0) {
-            x += mx;
-            y += my;
-            z += mz;
-            focusX = x + fwd.x * orbitDist;
-            focusY = y + fwd.y * orbitDist;
-            focusZ = z + fwd.z * orbitDist;
         }
     }
 

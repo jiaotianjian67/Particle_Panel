@@ -1113,6 +1113,7 @@ public final class DevAutoTest {
         switch (phase) {
             case 0 -> {
                 if (ticks > 70 && client.screen == null) {
+                    client.options.hideGui = false;
                     client.setScreen(new com.particlepanel.ui.FireworkScreen());
                     phase = 1;
                     ticks = 0;
@@ -1122,13 +1123,24 @@ public final class DevAutoTest {
                 if (ticks > 20 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
                     boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
                     int[] vp = fw.devViewportRect();
-                    log("viewport firework open camActive=" + camActive + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3]);
-                    if (!camActive || vp[2] <= 100 || vp[3] <= 100) {
-                        log("viewport FAIL: invalid firework viewport or inactive camera");
+                    double eyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
+                    log("viewport firework open camActive=" + camActive + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", eyeDist)
+                            + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3]);
+                    if (!camActive || eyeDist < 3.0 || vp[2] <= 100 || vp[3] <= 100) {
+                        log("viewport FAIL: invalid firework viewport, inactive camera, or camera inside player head");
                         done = true;
                         return;
                     }
                     shot(client, "viewport_firework.png");
+                    fw.devClick("vp:tab");
+                    phase = 10;
+                    ticks = 0;
+                }
+            }
+            case 10 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    shot(client, "viewport_hidden_ui.png");
+                    fw.devClick("vp:tab");
 
                     Shot sel = fw.devShow().shots.get(0);
                     double origBurstX = sel.offX;
@@ -1182,8 +1194,15 @@ public final class DevAutoTest {
                 if (ticks > 20 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
                     boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
                     int[] vp = ps.viewportRect();
+                    double panelEyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
                     boolean layerMoved = ps.devViewportGizmoDrag(2.34, 1.12, -0.78, false, true);
-                    log("viewport panel camActive=" + camActive + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
+                    log("viewport panel camActive=" + camActive + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", panelEyeDist)
+                            + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
+                    if (!camActive || panelEyeDist < 3.0 || !layerMoved) {
+                        log("viewport FAIL: panel camera check failed");
+                        done = true;
+                        return;
+                    }
                     shot(client, "viewport_panel.png");
                     ps.onClose();
                     phase = 4;

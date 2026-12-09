@@ -4,6 +4,7 @@ package com.particlepanel.mixin;
 
 import com.particlepanel.viewport.EditorCamera;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,6 +26,7 @@ public abstract class CameraMixin {
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void particlepanel$applyEditorCamera(float partialTick, CallbackInfo ci) {
         if (EditorCamera.isActive()) {
+            EditorCamera.updateRenderFrame(Minecraft.getInstance());
             this.detached = true;
             this.setRotation(EditorCamera.yaw(), EditorCamera.pitch());
             this.setPosition(EditorCamera.x(), EditorCamera.y(), EditorCamera.z());

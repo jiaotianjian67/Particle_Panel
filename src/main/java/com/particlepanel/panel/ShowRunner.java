@@ -4,10 +4,13 @@ package com.particlepanel.panel;
 
 import com.particlepanel.viewport.GizmoMath;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.HitResult;
@@ -29,6 +32,9 @@ public final class ShowRunner {
     private static boolean stashed;
     private static boolean[] fired;
     private static final List<Pending> PENDING = new ArrayList<>();
+    private static final Map<Long, Double> GROUND_CACHE = new HashMap<>();
+    private static ClientLevel lastGroundLevel;
+    private static long lastGroundCacheResetMs;
 
     private ShowRunner() {
     }
@@ -263,6 +269,20 @@ public final class ShowRunner {
         if (client == null || client.level == null) {
             return pos[1] - 25.0;
         }
+        long now = System.currentTimeMillis();
+        if (client.level != lastGroundLevel || GROUND_CACHE.size() > 256 || now - lastGroundCacheResetMs > 2000L) {
+            GROUND_CACHE.clear();
+            lastGroundLevel = client.level;
+            lastGroundCacheResetMs = now;
+        }
+        long kx = (long) Math.floor(pos[0] * 2.0);
+        long ky = (long) Math.floor(pos[1]);
+        long kz = (long) Math.floor(pos[2] * 2.0);
+        long key = (kx * 73856093L) ^ (ky * 19349663L) ^ (kz * 83492791L);
+        Double cached = GROUND_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
         Vec3 from = new Vec3(pos[0], pos[1], pos[2]);
         Vec3 to = from.add(0.0, -80.0, 0.0);
         net.minecraft.world.level.ClipContext context = new net.minecraft.world.level.ClipContext(
@@ -271,10 +291,9 @@ public final class ShowRunner {
                 net.minecraft.world.level.ClipContext.Fluid.NONE,
                 client.player);
         net.minecraft.world.phys.BlockHitResult hit = client.level.clip(context);
-        if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
-            return hit.getLocation().y;
-        }
-        return pos[1] - 25.0;
+        double result = (hit != null && hit.getType() == HitResult.Type.BLOCK) ? hit.getLocation().y : pos[1] - 25.0;
+        GROUND_CACHE.put(key, result);
+        return result;
     }
 
     private static void playBlast(Minecraft client, double[] pos) {

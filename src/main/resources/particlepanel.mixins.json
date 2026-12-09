@@ -5,7 +5,9 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": [],
   "client": [
-    "CameraMixin"
+    "CameraMixin",
+    "EntityRenderDispatcherMixin",
+    "GuiMixin"
   ],
   "injectors": {
     "defaultRequire": 1
