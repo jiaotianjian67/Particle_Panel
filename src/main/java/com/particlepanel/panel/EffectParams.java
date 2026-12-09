@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.panel;
 
 /** Per-shot physics/effect multipliers, edited in the shot inspector. */

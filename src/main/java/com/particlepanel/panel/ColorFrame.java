@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.panel;
 
 /** One colour keyframe of a shot, {@code at} in 0..1 over the particle lifetime. */

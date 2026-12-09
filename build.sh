@@ -59,6 +59,9 @@ echo "Compiling $(wc -l < "${ROOT}/out/sources.txt") source files..."
   -cp "${CP}" -d "${ROOTW}\\out\\classes" "@${ROOTW}\\out\\sources.txt"
 
 cp -r "${ROOT}/src/main/resources/." "${ROOT}/out/classes/"
+if [ -f "${ROOT}/LICENSE" ]; then
+  cp "${ROOT}/LICENSE" "${ROOT}/out/classes/LICENSE"
+fi
 
 VERSION="1.6.0+26.1.2"
 JAR="${ROOTW}\\dist\\particlepanel-${VERSION}.jar"

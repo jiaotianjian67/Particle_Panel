@@ -7,7 +7,11 @@
   "authors": [
     "ParticlePanel"
   ],
-  "contact": {},
+  "contact": {
+    "homepage": "https://github.com/jiaotianjian67/particlepanel",
+    "sources": "https://github.com/jiaotianjian67/particlepanel",
+    "issues": "https://github.com/jiaotianjian67/particlepanel/issues"
+  },
   "license": "GPL-3.0",
   "icon": "assets/particlepanel/icon.png",
   "environment": "*",
