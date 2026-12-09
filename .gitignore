@@ -1,0 +1,19 @@
+# Build outputs & release artifacts (distributed via GitHub Releases)
+out/
+dist/
+
+# Local test Minecraft gameDir (saves, logs, mods, generated run.bat)
+test/
+test-pack/
+
+# Third-party compile jars & unpacked reference classes
+libs/
+dev/archive/
+
+# Python / Java / OS noise
+__pycache__/
+*.pyc
+*.class
+*.log
+.DS_Store
+Thumbs.db

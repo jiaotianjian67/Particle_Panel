@@ -1,0 +1,1106 @@
+package com.particlepanel.dev;
+
+import com.particlepanel.ParticlePanelClient;
+import com.particlepanel.panel.FireworkFamily;
+import com.particlepanel.panel.FireworkPreset;
+import com.particlepanel.panel.FireworkRegistry;
+import com.particlepanel.panel.Layer;
+import com.particlepanel.panel.OriginMode;
+import com.particlepanel.panel.PresetKind;
+import com.particlepanel.panel.Runner;
+import com.particlepanel.panel.Scene;
+import com.particlepanel.panel.Seed;
+import com.particlepanel.panel.Shot;
+import com.particlepanel.panel.Show;
+import com.particlepanel.panel.ShowRunner;
+import com.particlepanel.panel.ShowStore;
+import com.particlepanel.ui.FireworkScreen;
+import com.particlepanel.ui.PanelScreen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Development-only self test, activated with {@code -Dparticlepanel.autotest=gui|fx|both}.
+ * It opens the panel, drives a series of UI actions, spawns preset combinations and saves
+ * screenshots so the build can be verified without manual interaction.
+ * Completely inert unless the system property is set.
+ */
+public final class DevAutoTest {
+    private static final String MODE = System.getProperty("particlepanel.autotest");
+    private static int phase;
+    private static int ticks;
+    private static int step;
+    private static boolean done;
+    private static boolean validated;
+    private static boolean devSetup;
+    private static int tourIndex;
+    private static int tourTicks;
+    private static int tourPhase;
+
+    private static final String[] FW_TOUR = {
+            "peony_red", "chrysanthemum_gold", "willow_gold", "palm_gold", "crown_silver",
+            "ring_blue", "double_ring_red_blue", "saturn_gold", "heart_red", "star5_gold",
+            "star6_cyan", "snowflake_white", "smiley_gold", "butterfly_cyan_pink", "galaxy_purple_cyan",
+            "spiral_blue", "comet_blue_white", "fountain_gold", "volcano_orange", "triple_burst_red_gold",
+            "ball_in_ball_red_gold", "jellyfish_purple_cyan", "waterfall_blue_white", "peacock_cyan",
+            "meteor_gold_purple", "rocket_white", "crackle_gold", "strobe_white", "color_change_red_gold",
+            "nebula_purple_cyan", "bees_gold", "dandelion_white", "fan_red_gold", "pinwheel_red",
+            "wave_cyan", "tornado_silver", "lotus_pink", "rose_red", "cube_cyan", "x_cross_red",
+            "text_love", "text_year", "text_hello", "text_custom"
+    };
+
+    private DevAutoTest() {
+    }
+
+    public static void tick(Minecraft client) {
+        if (MODE == null || done || client.player == null || client.level == null) {
+            return;
+        }
+        ticks++;
+        if (!devSetup && client.getSingleplayerServer() != null && client.player != null) {
+            devSetup = true;
+            client.options.pauseOnLostFocus = false;
+            client.options.hideGui = true;
+            com.particlepanel.ui.TutorialState.markSeen();
+            com.particlepanel.ui.TutorialState.markGuideSeen();
+            var server = client.getSingleplayerServer();
+            server.execute(() -> {
+                var source = server.createCommandSourceStack();
+                var commands = server.getCommands();
+                commands.performPrefixedCommand(source, "gamemode spectator @a");
+                commands.performPrefixedCommand(source, "tp @a ~ ~12 ~ 0 -28");
+                commands.performPrefixedCommand(source, "difficulty peaceful");
+                commands.performPrefixedCommand(source, "time set noon");
+                commands.performPrefixedCommand(source, "weather clear");
+                commands.performPrefixedCommand(source, "gamerule doMobSpawning false");
+                log("setup commands sent");
+            });
+        }
+        if (!validated && ticks == 5) {
+            validated = true;
+            validate();
+        }
+        if (MODE.startsWith("presets")) {
+            presetTour(client);
+            return;
+        }
+        if (MODE.equals("cmd")) {
+            commandTest(client);
+            return;
+        }
+        if (MODE.equals("fwui")) {
+            fireworkUiTest(client);
+            return;
+        }
+        if (MODE.equals("fwtour")) {
+            fireworkTour(client);
+            return;
+        }
+        if (MODE.equals("fwshow")) {
+            fireworkShowTest(client);
+            return;
+        }
+        if (MODE.equals("fwphys")) {
+            fireworkPhysicsTest(client);
+            return;
+        }
+        if (MODE.equals("fwcmdtest")) {
+            particleCommandTest(client);
+            return;
+        }
+        if (MODE.equals("fwexport")) {
+            fireworkExportTest(client);
+            return;
+        }
+        if (MODE.equals("tutorial")) {
+            tutorialTest(client);
+            return;
+        }
+        if (MODE.equals("fwnew")) {
+            newFamilyTour(client);
+            return;
+        }
+        if (MODE.equals("wheeltest")) {
+            wheelTest(client);
+            return;
+        }
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 80) {
+                    if (!MODE.equals("fx")) {
+                        if (client.screen != null) {
+                            client.setScreen(null);
+                        }
+                        ParticlePanelClient.devSimulateKeyPress();
+                    }
+                    phase = 1;
+                    ticks = 0;
+                }
+            }
+            case 1 -> {
+                if (ticks > 25) {
+                    shot(client, "ppanel_gui.png");
+                    log("summary " + summary(client));
+                    phase = 2;
+                    ticks = 0;
+                    step = 0;
+                }
+            }
+            case 2 -> {
+                // Drive the UI one action per tick.
+                PanelScreen screen = screen(client);
+                if (screen == null) {
+                    phase = 3;
+                    ticks = 0;
+                    return;
+                }
+                if (ticks < 2) {
+                    return;
+                }
+                ticks = 0;
+                boolean ok = switch (step) {
+                    case 0 -> screen.devClick("preset:1");
+                    case 1 -> screen.devClick("preset:13");
+                    case 2 -> screen.devClick("f:SCALE:1");
+                    case 3 -> screen.devClick("f:SCALE:1");
+                    case 4 -> screen.devClick("motion:next");
+                    case 5 -> screen.devClick("col:1");
+                    case 6 -> screen.devClick("layer:sel:0");
+                    case 7 -> screen.devClick("act:save");
+                    case 8 -> screen.devClick("act:load");
+                    case 9 -> screen.devClick("dlg:close");
+                    case 10 -> {
+                        screen.devScrollParam(80);
+                        yield true;
+                    }
+                    case 11 -> screen.devClick("act:spawn");
+                    default -> false;
+                };
+                log("step " + step + " -> " + ok + " | " + summary(client));
+                step++;
+                if (step > 11) {
+                    phase = 8;
+                    ticks = 0;
+                }
+            }
+            case 8 -> {
+                PanelScreen screen = screen(client);
+                if (screen != null) {
+                    boolean started = screen.devClick("act:loop");
+                    log("loop start clicked=" + started + " looping=" + Runner.isLooping());
+                }
+                phase = 9;
+                ticks = 0;
+            }
+            case 9 -> {
+                if (ticks > 60) {
+                    log("loop tracked=" + Runner.trackedCount());
+                    PanelScreen screen = screen(client);
+                    if (screen != null) {
+                        screen.devClick("act:stop");
+                        log("loop stopped, looping=" + Runner.isLooping());
+                        log("typed scale: " + screen.devTypeKeys("SCALE", "1.75"));
+                    }
+                    shot(client, "ppanel_gui2.png");
+                    phase = 10;
+                    ticks = 0;
+                }
+            }
+            case 10 -> {
+                if (ticks > 10) {
+                    PanelScreen screen = screen(client);
+                    if (screen != null) {
+                        screen.devClick("act:clear");
+                        log("cleared, tracked=" + Runner.trackedCount());
+                    }
+                    phase = 5;
+                    ticks = 0;
+                }
+            }
+            case 5 -> {
+                if (ticks > 5) {
+                    PanelScreen screen = screen(client);
+                    if (screen != null) {
+                        screen.devClick("act:close");
+                    }
+                    if (!MODE.equals("gui")) {
+                        client.setScreen(null);
+                        spawnShowcase(client);
+                    }
+                    phase = 6;
+                    ticks = 0;
+                }
+            }
+            case 6 -> {
+                if (ticks > 45) {
+                    shot(client, "ppanel_fx.png");
+                    phase = 7;
+                    ticks = 0;
+                }
+            }
+            case 7 -> {
+                if (ticks > 30) {
+                    log("finished, tracked=" + Runner.trackedCount());
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** Simulates a chat-command open: a ChatScreen is still open when the command requests the panel. */
+    private static void commandTest(Minecraft client) {
+        tourTicks++;
+        switch (tourPhase) {
+            case 0 -> {
+                if (tourTicks > 80) {
+                    client.setScreen(new net.minecraft.client.gui.screens.ChatScreen("", false));
+                    ParticlePanelClient.openPanel();
+                    log("cmd test: requested panel while ChatScreen is open");
+                    tourPhase = 1;
+                    tourTicks = 0;
+                }
+            }
+            case 1 -> {
+                if (tourTicks > 1) {
+                    client.setScreen(null);
+                    tourPhase = 2;
+                    tourTicks = 0;
+                }
+            }
+            case 2 -> {
+                if (tourTicks > 3) {
+                    log("cmd test: panel opened after chat closed = " + (client.screen instanceof PanelScreen));
+                    shot(client, "ppanel_cmd.png");
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static PanelScreen screen(Minecraft client) {
+        return client.screen instanceof PanelScreen panel ? panel : null;
+    }
+
+    /** Spawns every preset one by one and saves a screenshot for each of them. */
+    private static void presetTour(Minecraft client) {
+        if (tourPhase == 0) {
+            if (tourTicks > 60) {
+                client.setScreen(null);
+                tourPhase = 1;
+                tourTicks = 0;
+            }
+            tourTicks++;
+            return;
+        }
+        tourTicks++;
+        if (tourPhase == 1) {
+            if (tourTicks < 2) {
+                return;
+            }
+            tourTicks = 0;
+            if (tourIndex >= PresetKind.values().length) {
+                log("preset tour finished");
+                done = true;
+                return;
+            }
+            PresetKind kind = PresetKind.values()[tourIndex];
+            Vec3 eye = client.player.getEyePosition();
+            Vec3 look = client.player.getLookAngle();
+            Scene scene = new Scene();
+            scene.name = "tour";
+            scene.originMode = OriginMode.MANUAL;
+            scene.manualX = eye.x + look.x * 8.0;
+            scene.manualY = eye.y + look.y * 8.0;
+            scene.manualZ = eye.z + look.z * 8.0;
+            Layer layer = new Layer(kind);
+            layer.scale = 2.0;
+            layer.count = 300;
+            layer.motion = com.particlepanel.panel.MotionKind.NONE;
+            layer.life = 200;
+            layer.particleType = com.particlepanel.panel.ParticleCatalog.DUST.ordinal();
+            layer.size = 0.6;
+            scene.layers.add(layer);
+            Runner.clearAll();
+            Runner.spawnOnce(scene, client);
+            log("tour " + kind + " at " + scene.manualX + " " + scene.manualY + " " + scene.manualZ);
+            tourPhase = 2;
+        } else if (tourPhase == 2) {
+            if (tourTicks > 12) {
+                shot(client, "preset_" + PresetKind.values()[tourIndex].id + ".png");
+                tourIndex++;
+                tourPhase = 1;
+                tourTicks = 0;
+            }
+        }
+    }
+
+    /** Validates every expression, shape generator and particle option without rendering them. */
+    private static void validate() {
+        validateFireworks();
+        for (com.particlepanel.panel.MotionKind motion : com.particlepanel.panel.MotionKind.values()) {
+            Layer layer = new Layer(PresetKind.SPHERE);
+            layer.motion = motion;
+            layer.motionAmount = 1.0;
+            layer.speed = 1.0;
+            String expression = com.particlepanel.panel.MotionExpr.build(layer);
+            if (expression == null) {
+                log("validate motion " + motion + " -> none");
+                continue;
+            }
+            try {
+                com.noone.particleex.util.ExpressionUtil.parse(expression);
+                log("validate motion " + motion + " -> ok [" + expression + "]");
+            } catch (Throwable t) {
+                log("validate motion " + motion + " -> FAIL " + t);
+            }
+        }
+        java.util.Random random = new java.util.Random(1234L);
+        for (PresetKind kind : PresetKind.values()) {
+            Layer layer = new Layer(kind);
+            layer.count = 200;
+            try {
+                java.util.List<com.particlepanel.panel.Seed> seeds = com.particlepanel.panel.ShapeGen.generate(layer, random);
+                boolean bad = false;
+                for (com.particlepanel.panel.Seed seed : seeds) {
+                    if (!Double.isFinite(seed.x()) || !Double.isFinite(seed.y()) || !Double.isFinite(seed.z())) {
+                        bad = true;
+                    }
+                }
+                log("validate shape " + kind + " -> n=" + seeds.size() + (bad ? " NaN!" : " ok"));
+            } catch (Throwable t) {
+                log("validate shape " + kind + " -> FAIL " + t);
+            }
+        }
+        for (com.particlepanel.panel.ParticleCatalog catalog : com.particlepanel.panel.ParticleCatalog.values()) {
+            try {
+                catalog.create(0xFFFFFF, 1.0);
+            } catch (Throwable t) {
+                log("validate particle " + catalog.id + " -> FAIL " + t);
+                continue;
+            }
+            log("validate particle " + catalog.id + " -> ok");
+        }
+        Scene probe = new Scene();
+        probe.name = "__selftest";
+        probe.layers.add(new Layer(PresetKind.HEART));
+        boolean saved = com.particlepanel.panel.SceneStore.save(probe);
+        Scene loaded = com.particlepanel.panel.SceneStore.load("__selftest");
+        log("validate store -> saved=" + saved + " loaded=" + (loaded != null && loaded.layers.size() == 1));
+        try {
+            java.nio.file.Files.deleteIfExists(com.particlepanel.panel.SceneStore.dir().resolve("__selftest.json"));
+        } catch (java.io.IOException ignored) {
+            // best effort cleanup
+        }
+        Minecraft client = Minecraft.getInstance();
+        try {
+            boolean hasKey = java.util.Arrays.stream(client.options.keyMappings)
+                    .anyMatch(mapping -> mapping.getName().contains("particlepanel"));
+            log("validate keybind -> " + hasKey);
+        } catch (Throwable t) {
+            log("validate keybind -> FAIL " + t);
+        }
+        try {
+            var dispatcher = net.fabricmc.fabric.api.client.command.v2.ClientCommands.getActiveDispatcher();
+            boolean hasCommand = dispatcher != null && dispatcher.getRoot().getChild("ppanel") != null;
+            boolean hasFireworks = dispatcher != null && dispatcher.getRoot().getChild("fireworks") != null;
+            log("validate command ppanel -> " + hasCommand + ", fireworks -> " + hasFireworks);
+        } catch (Throwable t) {
+            log("validate command ppanel -> FAIL " + t);
+        }
+    }
+
+    private static String summary(Minecraft client) {
+        PanelScreen screen = screen(client);
+        return screen == null ? "no-screen" : screen.devSummary();
+    }
+
+    private static void spawnShowcase(Minecraft client) {
+        Vec3 eye = client.player.getEyePosition();
+        Vec3 look = client.player.getLookAngle();
+        Scene scene = new Scene();
+        scene.name = "autotest";
+        scene.originMode = OriginMode.MANUAL;
+        scene.manualX = eye.x + look.x * 7.0;
+        scene.manualY = eye.y + look.y * 7.0 + 1.0;
+        scene.manualZ = eye.z + look.z * 7.0;
+        Layer sphere = new Layer(PresetKind.SPHERE);
+        sphere.scale = 2.0;
+        sphere.count = 300;
+        Layer ring = new Layer(PresetKind.RING);
+        ring.scale = 3.0;
+        ring.count = 200;
+        ring.offY = 0.2;
+        Layer star = new Layer(PresetKind.STAR);
+        star.scale = 1.6;
+        star.count = 160;
+        star.offY = 2.6;
+        Layer helix = new Layer(PresetKind.HELIX);
+        helix.scale = 1.4;
+        helix.count = 160;
+        helix.offX = 2.4;
+        scene.layers.add(sphere);
+        scene.layers.add(ring);
+        scene.layers.add(star);
+        scene.layers.add(helix);
+        Runner.spawnOnce(scene, client);
+        log("spawned showcase at " + scene.manualX + " " + scene.manualY + " " + scene.manualZ);
+    }
+
+    private static void shot(Minecraft client, String name) {
+        Screenshot.grab(client.gameDirectory, name, client.getMainRenderTarget(), 1,
+                component -> ParticlePanelClient.LOGGER.info("[AUTOTEST] screenshot {}", component.getString()));
+    }
+
+    private static void log(String message) {
+        ParticlePanelClient.LOGGER.info("[AUTOTEST] {}", message);
+    }
+
+    /** Validates every firework preset (scene, seeds, expressions) and the show JSON round trip. */
+    private static void validateFireworks() {
+        int ok = 0;
+        int bad = 0;
+        for (FireworkPreset preset : FireworkRegistry.all()) {
+            try {
+                Scene scene = preset.buildScene(1.0, 0.0);
+                if (scene.layers.isEmpty()) {
+                    throw new RuntimeException("no layers");
+                }
+                Scene extended = preset.buildScene(1.25, 35.0, "测试Text",
+                        java.util.List.of(new com.particlepanel.panel.ColorFrame(0f, 0xFF3355),
+                                new com.particlepanel.panel.ColorFrame(0.6f, 0x33FFCC)), 1.35);
+                for (Scene candidate : java.util.List.of(scene, extended)) {
+                    for (Layer layer : candidate.layers) {
+                        if (layer.customSeeds == null || layer.customSeeds.isEmpty()) {
+                            throw new RuntimeException("no seeds");
+                        }
+                        for (Seed seed : layer.customSeeds) {
+                            if (!Double.isFinite(seed.x()) || !Double.isFinite(seed.y()) || !Double.isFinite(seed.z())) {
+                                throw new RuntimeException("NaN seed");
+                            }
+                        }
+                        if (layer.customExpr == null || layer.customExpr.isBlank()) {
+                            throw new RuntimeException("no expression");
+                        }
+                        com.noone.particleex.util.ExpressionUtil.parse(layer.customExpr);
+                    }
+                }
+                ok++;
+            } catch (Throwable t) {
+                bad++;
+                log("fw validate FAIL " + preset.id + " : " + t);
+            }
+        }
+        log("fw validate -> ok=" + ok + " bad=" + bad + " total=" + FireworkRegistry.count());
+        Show probe = Show.sample();
+        probe.name = "__fwtest";
+        if (!probe.shots.isEmpty()) {
+            Shot probeShot = probe.shots.get(0);
+            probeShot.duration = 160;
+            probeShot.spreadX = 3;
+            probeShot.spreadY = 2;
+            probeShot.text = "HELLO";
+            probeShot.colorFrames.add(new com.particlepanel.panel.ColorFrame(0f, 0xFF3355));
+            probeShot.colorFrames.add(new com.particlepanel.panel.ColorFrame(0.8f, 0xFFD700));
+        }
+        boolean saved = ShowStore.save(probe);
+        Show loaded = ShowStore.load("__fwtest");
+        log("fw show store -> saved=" + saved + " loaded=" + (loaded != null && loaded.shots.size() == probe.shots.size()));
+        try {
+            java.nio.file.Files.deleteIfExists(ShowStore.dir().resolve("__fwtest.json"));
+        } catch (java.io.IOException ignored) {
+            // best effort
+        }
+    }
+
+    private static int fwStep;
+
+    private static void fireworkUiTest(Minecraft client) {
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 60) {
+                    client.setScreen(new PanelScreen());
+                    phase = 6;
+                    ticks = 0;
+                }
+            }
+            case 6 -> {
+                if (ticks > 5) {
+                    PanelScreen panel = client.screen instanceof PanelScreen p ? p : null;
+                    boolean clicked = panel != null && panel.devClick("act:fireworks");
+                    log("fw open from panel -> clicked=" + clicked + " screen=" + client.screen.getClass().getSimpleName());
+                    phase = 1;
+                    ticks = 0;
+                }
+            }
+            case 1 -> {
+                if (ticks > 25) {
+                    shot(client, "fw_gui.png");
+                    FireworkScreen screen = fireworkScreen(client);
+                    log("fw ui summary " + (screen == null ? "no-screen" : screen.devSummary()));
+                    if (screen != null) {
+                        screen.devAddPreset("peony_red");
+                        screen.devAddPreset("heart_red");
+                    }
+                    phase = 2;
+                    ticks = 0;
+                    fwStep = 0;
+                }
+            }
+            case 2 -> {
+                if (ticks < 2) {
+                    return;
+                }
+                ticks = 0;
+                FireworkScreen screen = fireworkScreen(client);
+                if (screen == null) {
+                    phase = 3;
+                    return;
+                }
+                boolean ok = switch (fwStep) {
+                    case 0 -> screen.devClick("shot:dup");
+                    case 1 -> screen.devClick("shot:del");
+                    case 2 -> {
+                        int before = screen.devEditorScroll();
+                        screen.mouseScrolled(300, 150, 0, -3);
+                        log("fw wheel editor " + before + " -> " + screen.devEditorScroll());
+                        screen.devScrollEditor(200);
+                        yield true;
+                    }
+                    case 3 -> screen.devClick("tgl:color");
+                    case 4 -> screen.devClick("cp:open:0");
+                    case 5 -> {
+                        shot(client, "fw_picker.png");
+                        yield true;
+                    }
+                    case 6 -> screen.devClick("cp:pal:4");
+                    case 7 -> screen.devClick("cp:pal:8");
+                    case 8 -> {
+                        boolean ok2 = screen.devClick("cp:ok");
+                        shot(client, "fw_gui2.png");
+                        yield ok2;
+                    }
+                    case 9 -> {
+                        screen.devDragClip(0, 200);
+                        yield true;
+                    }
+                    case 10 -> screen.devClick("f:DURATION:1");
+                    case 11 -> screen.devAddPreset("text_love");
+                    case 12 -> {
+                        log("fw text type -> " + screen.devTypeKeys("TEXT", "你好"));
+                        yield true;
+                    }
+                    case 13 -> {
+                        screen.devScrollEditor(-400);
+                        yield true;
+                    }
+                    case 14 -> {
+                        boolean cycled = screen.devClick("act:textcycle");
+                        log("fw text cycle -> " + cycled);
+                        yield cycled;
+                    }
+                    case 15 -> {
+                        screen.devScrollEditor(400);
+                        yield true;
+                    }
+                    case 16 -> screen.devClick("f:GRAV:1");
+                    case 17 -> screen.devClick("f:DEBRIS:1");
+                    case 18 -> screen.devClick("act:stash");
+                    case 19 -> screen.devClick("act:stashload");
+                    case 20 -> screen.devClick("act:export");
+                    case 21 -> {
+                        shot(client, "fw_export_choice.png");
+                        yield true;
+                    }
+                    case 22 -> screen.devClick("exp:fmt:vanilla");
+                    case 23 -> {
+                        shot(client, "fw_export_dialog.png");
+                        yield true;
+                    }
+                    case 24 -> screen.devClick("exp:close");
+                    case 25 -> screen.devClick("act:ai");
+                    case 26 -> {
+                        shot(client, "fw_ai_dialog.png");
+                        yield true;
+                    }
+                    case 27 -> screen.devClick("ai:generate");
+                    case 28 -> {
+                        shot(client, "fw_ai_result.png");
+                        log("fw ai -> " + screen.devSummary());
+                        yield true;
+                    }
+                    case 29 -> screen.devOpenFestival();
+                    case 30 -> {
+                        shot(client, "fw_festival.png");
+                        yield true;
+                    }
+                    case 31 -> screen.devClick("fest:next");
+                    case 32 -> {
+                        shot(client, "fw_festival2.png");
+                        yield true;
+                    }
+                    case 33 -> screen.devClick("act:tutorial");
+                    case 34 -> {
+                        shot(client, "fw_guide.png");
+                        yield true;
+                    }
+                    case 35 -> screen.devClick("guide:next");
+                    case 36 -> screen.devClick("guide:next");
+                    case 37 -> screen.devClick("guide:next");
+                    case 38 -> screen.devClick("guide:next");
+                    case 39 -> {
+                        shot(client, "fw_guide2.png");
+                        yield true;
+                    }
+                    case 40 -> screen.devClick("guide:exit");
+                    default -> false;
+                };
+                log("fw step " + fwStep + " -> " + ok + " | " + screen.devSummary());
+                fwStep++;
+                if (fwStep > 41) {
+                    phase = 3;
+                }
+            }
+
+            case 3 -> {
+                if (ticks > 10) {
+                    FireworkScreen screen = fireworkScreen(client);
+                    if (screen != null) {
+                        log("fw save -> " + screen.devClick("act:save"));
+                        log("fw play -> " + screen.devClick("act:play"));
+                    }
+                    phase = 4;
+                    ticks = 0;
+                }
+            }
+            case 4 -> {
+                if (ticks > 20) {
+                    log("fw playing=" + ShowRunner.isPlaying() + " age=" + ShowRunner.age());
+                    client.setScreen(null);
+                    phase = 5;
+                    ticks = 0;
+                }
+            }
+            case 5 -> {
+                if (ticks > 30) {
+                    shot(client, "fw_show1.png");
+                    phase = 7;
+                    ticks = 0;
+                }
+            }
+            case 7 -> {
+                if (ticks > 50) {
+                    shot(client, "fw_show2.png");
+                    log("fw show tracked=" + Runner.trackedCount() + " playing=" + ShowRunner.isPlaying());
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void fireworkShowTest(Minecraft client) {
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 60) {
+                    Show show = Show.sample();
+                    Vec3 eye = client.player.getEyePosition();
+                    Vec3 look = client.player.getLookAngle();
+                    show.originMode = OriginMode.MANUAL;
+                    show.manualX = eye.x + look.x * 45.0;
+                    show.manualY = eye.y + look.y * 45.0 + 18.0;
+                    show.manualZ = eye.z + look.z * 45.0;
+                    ShowRunner.play(show, client);
+                    log("fw show play -> " + show.shots.size() + " shots, duration=" + show.durationTicks());
+                    phase = 1;
+                    ticks = 0;
+                }
+            }
+            case 1 -> {
+                if (ticks > 30) {
+                    shot(client, "fw_play1.png");
+                    phase = 2;
+                    ticks = 0;
+                }
+            }
+            case 2 -> {
+                if (ticks > 40) {
+                    shot(client, "fw_play2.png");
+                    phase = 3;
+                    ticks = 0;
+                }
+            }
+            case 3 -> {
+                if (ticks > 60) {
+                    shot(client, "fw_play3.png");
+                    log("fw show tracked=" + Runner.trackedCount() + " playing=" + ShowRunner.isPlaying()
+                            + " age=" + ShowRunner.age());
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void fireworkTour(Minecraft client) {
+        if (tourPhase == 0) {
+            if (tourTicks > 50) {
+                client.setScreen(null);
+                tourPhase = 1;
+                tourTicks = 0;
+            }
+            tourTicks++;
+            return;
+        }
+        tourTicks++;
+        if (tourPhase == 1) {
+            if (tourTicks < 2) {
+                return;
+            }
+            tourTicks = 0;
+            if (tourIndex >= FW_TOUR.length) {
+                log("fw tour finished");
+                done = true;
+                return;
+            }
+            FireworkPreset preset = FireworkRegistry.byId(FW_TOUR[tourIndex]);
+            if (preset == null) {
+                log("fw tour missing " + FW_TOUR[tourIndex]);
+                tourIndex++;
+                return;
+            }
+            Vec3 eye = client.player.getEyePosition();
+            Vec3 look = client.player.getLookAngle();
+            double[] pos = {eye.x + look.x * 22.0, eye.y + look.y * 22.0, eye.z + look.z * 22.0};
+            Runner.clearAll();
+            Scene scene = preset.buildScene(1.0, client.player.getYRot());
+            Runner.spawnSceneAt(scene, pos, client);
+            log("fw tour " + preset.zh + " layers=" + scene.layers.size());
+            tourPhase = 2;
+        } else if (tourPhase == 2) {
+            if (tourTicks > 22) {
+                shot(client, "fw_" + FW_TOUR[tourIndex] + ".png");
+                tourIndex++;
+                tourPhase = 1;
+                tourTicks = 0;
+            }
+        }
+    }
+
+    private static FireworkScreen fireworkScreen(Minecraft client) {
+        return client.screen instanceof FireworkScreen screen ? screen : null;
+    }
+
+
+    private static double[] physOrigin;
+    private static int physTicks;
+    private static boolean physLogged;
+
+    /** Diagnostic: spawns a bare shell and logs how far its particles travel over time. */
+    private static void fireworkPhysicsTest(Minecraft client) {
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 60) {
+                    Vec3 eye = client.player.getEyePosition();
+                    Vec3 look = client.player.getLookAngle();
+                    physOrigin = new double[]{eye.x + look.x * 10.0, eye.y + look.y * 10.0, eye.z + look.z * 10.0};
+                    Scene scene = com.particlepanel.panel.FireworkRegistry.byId("text_love").buildScene(1.0, client.player.getYRot(), null, null, 1.0);
+                    Runner.spawnSceneAt(scene, physOrigin, client);
+                    log("phys spawned text yaw=" + client.player.getYRot() + " layers=" + scene.layers.size());
+                    phase = 1;
+                    ticks = 0;
+                    physTicks = 0;
+                }
+            }
+            case 1 -> {
+                physTicks++;
+                if (physTicks % 5 == 0) {
+                    double min = Double.MAX_VALUE;
+                    double max = 0;
+                    double mnx = 9, mxx = -9, mny = 9, mxy = -9, mnz = 9, mxz = -9;
+                    int n = 0;
+                    for (net.minecraft.client.particle.Particle particle : Runner.devTracked()) {
+                        double dx = ((com.noone.particleex.mixin.IParticleMixin) particle).getX() - physOrigin[0];
+                        double dy = ((com.noone.particleex.mixin.IParticleMixin) particle).getY() - physOrigin[1];
+                        double dz = ((com.noone.particleex.mixin.IParticleMixin) particle).getZ() - physOrigin[2];
+                        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        min = Math.min(min, dist);
+                        max = Math.max(max, dist);
+                        mnx = Math.min(mnx, dx); mxx = Math.max(mxx, dx);
+                        mny = Math.min(mny, dy); mxy = Math.max(mxy, dy);
+                        mnz = Math.min(mnz, dz); mxz = Math.max(mxz, dz);
+                        n++;
+                    }
+                    log("phys axes x[" + String.format(java.util.Locale.ROOT, "%.1f", mnx) + "," + String.format(java.util.Locale.ROOT, "%.1f", mxx)
+                            + "] y[" + String.format(java.util.Locale.ROOT, "%.1f", mny) + "," + String.format(java.util.Locale.ROOT, "%.1f", mxy)
+                            + "] z[" + String.format(java.util.Locale.ROOT, "%.1f", mnz) + "," + String.format(java.util.Locale.ROOT, "%.1f", mxz) + "]");
+                    log("phys t=" + physTicks + " n=" + n + " min=" + String.format(java.util.Locale.ROOT, "%.2f", min)
+                            + " max=" + String.format(java.util.Locale.ROOT, "%.2f", max));
+                }
+                if (physTicks == 20) {
+                    shot(client, "fw_text_phys.png");
+                }
+                if (physTicks > 40) {
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+
+    private static boolean cmdTestDone;
+
+    /** Diagnostic: check which particle argument forms the ParticleEx command accepts. */
+    private static void particleCommandTest(Minecraft client) {
+        if (cmdTestDone || ticks < 60 || client.getSingleplayerServer() == null || client.player == null) {
+            return;
+        }
+        cmdTestDone = true;
+        var server = client.getSingleplayerServer();
+        server.execute(() -> {
+            var source = server.createCommandSourceStack().withSuppressedOutput();
+            String[] commands = {
+                    "particleex normal minecraft:flame 100 100 100 1 0.5 0.5 1 0.0 0.0 0.0 0.4 0.4 0.4 30 40 \"vx=x*0.1;vy=0.05;vz=z*0.1\" 1.0 null",
+                    "particleex normal minecraft:dust 100 100 100 1.0 0.2 0.2 1.0 0.0 0.0 0.0 0.4 0.4 0.4 30 40 \"vx=x*0.1;vy=0.05;vz=z*0.1\" 1.0 null",
+                    "particleex normal minecraft:dust{color:[1.0,0.2,0.2],scale:1.0} 100 100 100 1.0 0.2 0.2 1.0 0.0 0.0 0.0 0.4 0.4 0.4 30 40 \"vx=x*0.1;vy=0.05;vz=z*0.1\" 1.0 null",
+                    "particleex normal minecraft:end_rod 100 100 100 1 0.2 0.2 1 0.0 0.0 0.0 0.4 0.4 0.4 30 40 \"vx=x*0.1;vy=0.05;vz=z*0.1\" 1.0 null"
+            };
+            for (String command : commands) {
+                try {
+                    int result = server.getCommands().getDispatcher().execute(command, source);
+                    log("cmd test [" + command.substring(0, Math.min(60, command.length())) + "] result=" + result);
+                } catch (Exception e) {
+                    log("cmd test exception: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+
+    private static com.particlepanel.panel.CommandExport.Result exportResult;
+    private static int exportPhase;
+    private static int exportTicks;
+
+    /** End-to-end test: export, replay via /ppanelplay, place the structure and press its button. */
+    private static void fireworkExportTest(Minecraft client) {
+        if (client.player == null || client.getSingleplayerServer() == null) {
+            return;
+        }
+        var server = client.getSingleplayerServer();
+        exportTicks++;
+        switch (exportPhase) {
+            case 0 -> {
+                if (exportTicks > 70) {
+                    exportResult = com.particlepanel.panel.CommandExport.export(
+                            com.particlepanel.panel.Show.sample(), client);
+                    var lite = com.particlepanel.panel.CommandExport.export(
+                            com.particlepanel.panel.Show.sample(), client,
+                            com.particlepanel.panel.CommandExport.Format.LITEMATIC);
+                    log("litematic export ok=" + lite.ok() + " path=" + lite.nbtPath());
+                    try {
+                        String clip = client.keyboardHandler.getClipboard();
+                        log("clipboard len=" + clip.length() + " head=" + clip.substring(0, Math.min(40, clip.length())));
+                    } catch (RuntimeException e) {
+                        log("clipboard check failed: " + e);
+                    }
+                    log("export result ok=" + exportResult.ok() + " msg=" + exportResult.message()
+                            + " name=" + exportResult.name() + " cmdLen=" + exportResult.command().length()
+                            + " nbt=" + exportResult.nbtPath());
+                    for (String line : exportResult.lines()) {
+                        log("export line: " + line);
+                    }
+                    exportPhase = 1;
+                    exportTicks = 0;
+                }
+            }
+            case 1 -> {
+                if (exportTicks == 2) {
+                    Vec3 eye = client.player.getEyePosition();
+                    Vec3 spot = eye.add(0, -22, 0);
+                    int bx = (int) Math.floor(spot.x);
+                    int by = (int) Math.floor(spot.y);
+                    int bz = (int) Math.floor(spot.z);
+                    exportOrigin = new double[]{bx + 0.5, by + 1.0, bz + 0.5};
+                    server.execute(() -> {
+                        var source = server.createCommandSourceStack().withSuppressedOutput();
+                        try {
+                            server.getCommands().getDispatcher().execute("reload", source);
+                            log("export datapack reloaded");
+                        } catch (Exception e) {
+                            log("export reload exception: " + e);
+                        }
+                    });
+                }
+                if (exportTicks == 30) {
+                    server.execute(() -> {
+                        var source = server.createCommandSourceStack()
+                                .withPosition(new Vec3(exportOrigin[0], exportOrigin[1], exportOrigin[2] - 1.0))
+                                .withSuppressedOutput();
+                        try {
+                            int result = server.getCommands().getDispatcher().execute(
+                                    exportResult.command(), source);
+                            log("export direct command result=" + result + " cmd=" + exportResult.command());
+                        } catch (Exception e) {
+                            log("export direct command exception: " + e);
+                        }
+                    });
+                }
+                if (exportTicks > 42) {
+                    log("export direct tracked=" + com.particlepanel.panel.Runner.trackedCount());
+                    shot(client, "fw_export_1.png");
+                    com.particlepanel.panel.ShowRunner.stop();
+                    com.particlepanel.panel.Runner.clearAll();
+                    exportPhase = 2;
+                    exportTicks = 0;
+                }
+            }
+            case 2 -> {
+                if (exportTicks == 2) {
+                    int bx = (int) Math.floor(exportOrigin[0]);
+                    int by = (int) Math.floor(exportOrigin[1]);
+                    int bz = (int) Math.floor(exportOrigin[2]);
+                    server.execute(() -> {
+                        try {
+                            server.getStructureManager().onResourceManagerReload(server.getResourceManager());
+                        } catch (Throwable t) {
+                            log("export structure reload failed: " + t);
+                        }
+                        var source = server.createCommandSourceStack().withSuppressedOutput();
+                        String place = "place template minecraft:" + exportResult.name() + " "
+                                + bx + " " + by + " " + bz;
+                        try {
+                            int result = server.getCommands().getDispatcher().execute(place, source);
+                            log("export place result=" + result + " (" + place + ")");
+                        } catch (Exception e) {
+                            log("export place exception: " + e);
+                        }
+                        var state = server.overworld().getBlockState(new net.minecraft.core.BlockPos(bx, by + 1, bz));
+                        log("export command block state=" + state);
+                    });
+                }
+                if (exportTicks > 12) {
+                    exportPhase = 3;
+                    exportTicks = 0;
+                }
+            }
+            case 3 -> {
+                if (exportTicks == 2) {
+                    int bx = (int) Math.floor(exportOrigin[0]);
+                    int by = (int) Math.floor(exportOrigin[1]);
+                    int bz = (int) Math.floor(exportOrigin[2]);
+                    server.execute(() -> {
+                        var buttonPos = new net.minecraft.core.BlockPos(bx, by + 1, bz + 1);
+                        var buttonState = server.overworld().getBlockState(buttonPos);
+                        log("export button state=" + buttonState);
+                        if (buttonState.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED)) {
+                            server.overworld().setBlockAndUpdate(buttonPos,
+                                    buttonState.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED, true));
+                            log("export button powered=true");
+                        } else {
+                            var source = server.createCommandSourceStack().withSuppressedOutput();
+                            try {
+                                int result = server.getCommands().getDispatcher().execute(
+                                        "setblock " + bx + " " + (by + 1) + " " + (bz - 1) + " minecraft:redstone_block", source);
+                                log("export power result=" + result);
+                            } catch (Exception e) {
+                                log("export power exception: " + e);
+                            }
+                        }
+                    });
+                }
+                if (exportTicks > 12) {
+                    log("export structure tracked=" + com.particlepanel.panel.Runner.trackedCount());
+                    shot(client, "fw_export_2.png");
+                    done = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static double[] exportOrigin;
+
+
+    private static void tutorialTest(Minecraft client) {
+        if (ticks > 70 && client.screen == null) {
+            client.setScreen(new com.particlepanel.ui.TutorialScreen());
+            phase = 1;
+            ticks = 0;
+            return;
+        }
+        if (phase == 1 && ticks > 20) {
+            shot(client, "fw_tutorial.png");
+            done = true;
+        }
+    }
+
+
+    private static final String[] NEW_FAMILIES = {
+            "crossette_red_gold", "fish_cyan", "horsetail_gold", "diamond_white",
+            "triangle_red", "note_purple_cyan", "ghost_white", "parachute_white",
+            "serpent_silver", "mine_orange", "multi_break_red_gold", "glitter_gold",
+            "tilt_ring_red_blue", "swarm_gold"
+    };
+    private static int newTourIndex;
+    private static int newTourTicks;
+
+    /** Visual check of the 14 new shell families added in 1.4. */
+    private static void newFamilyTour(Minecraft client) {
+        if (client.player == null) {
+            return;
+        }
+        if (newTourIndex >= NEW_FAMILIES.length) {
+            done = true;
+            return;
+        }
+        if (newTourTicks == 0) {
+            String id = NEW_FAMILIES[newTourIndex];
+            FireworkPreset preset = FireworkRegistry.byId(id);
+            if (preset != null) {
+                Vec3 eye = client.player.getEyePosition();
+                Vec3 look = client.player.getLookAngle();
+                double[] pos = {eye.x + look.x * 22.0, eye.y + look.y * 22.0, eye.z + look.z * 22.0};
+                Runner.clearAll();
+                Runner.spawnSceneAt(preset.buildScene(1.0, client.player.getYRot()), pos, client);
+            }
+            newTourTicks = 1;
+            return;
+        }
+        newTourTicks++;
+        if (newTourTicks > 24) {
+            shot(client, "fwnew_" + NEW_FAMILIES[newTourIndex] + ".png");
+            newTourIndex++;
+            newTourTicks = 0;
+        }
+    }
+
+
+    private static void wheelTest(Minecraft client) {
+        if (ticks > 60 && client.screen == null) {
+            client.setScreen(new com.particlepanel.ui.FireworkScreen());
+            phase = 1;
+            ticks = 0;
+            return;
+        }
+        if (phase == 1 && ticks > 20 && client.screen instanceof com.particlepanel.ui.FireworkScreen screen) {
+            int before = screen.devEditorScroll();
+            screen.mouseScrolled(300, 150, 0, -3);
+            log("wheel test editor " + before + " -> " + screen.devEditorScroll()
+                    + " timelineOffset=" + screen.devSummary());
+            int before2 = screen.devEditorScroll();
+            screen.mouseScrolled(420, 220, 0, -3);
+            log("wheel test editor2 " + before2 + " -> " + screen.devEditorScroll());
+            done = true;
+        }
+    }
+
+}
