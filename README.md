@@ -8,6 +8,10 @@
 *An in-game particle preset panel & 634-preset fireworks show editor for Minecraft 26.1.2 (Fabric), powered by [AnotherColorBlock (ParticleEx)](https://github.com/noone89A/AnotherColorBlock).*
 
 <p>
+  <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a>
+</p>
+
+<p>
   <a href="https://github.com/jiaotianjian67/particlepanel/releases/latest">
     <img src="https://img.shields.io/github/v/release/jiaotianjian67/particlepanel?label=Release&color=ff6b6b" alt="Latest Release" />
   </a>
@@ -27,7 +31,7 @@
   </a>
 </p>
 
-[📥 下载与安装](#-下载与安装) · [🖼️ 效果预览](#️-效果预览) · [✨ 核心特性](#-核心特性) · [🚀 快速上手](#-快速上手) · [🧱 命令方块复刻](#-命令方块导出与多人复刻) · [📦 前置关联](#-前置模组与致谢) · [📈 项目增长](#-项目增长--star-history)
+[📥 下载与安装](#download) · [🖼️ 效果预览](#showcase) · [✨ 核心特性](#features) · [🚀 快速上手](#quickstart) · [🧱 命令方块复刻](#export) · [📦 前置关联](#credits) · [📈 项目增长](#star-history)
 
 <br />
 
@@ -36,6 +40,8 @@
 </div>
 
 ---
+
+<a id="download"></a>
 
 ## 📥 下载与安装
 
@@ -71,6 +77,8 @@
 
 ---
 
+<a id="showcase"></a>
+
 ## 🖼️ 效果预览
 
 | 🎆 烟花秀编辑器（缩略图库 + 多轨时间线） | 🎇 升空尾迹与爆炸演出 |
@@ -103,6 +111,8 @@
 </details>
 
 ---
+
+<a id="features"></a>
 
 ## ✨ 核心特性
 
@@ -159,6 +169,8 @@
 
 ---
 
+<a id="quickstart"></a>
+
 ## 🚀 快速上手
 
 | 打开方式 | 按键 / 命令 |
@@ -176,6 +188,8 @@
 > `Delete` 删除选中镜头 · `Ctrl+C` / `Ctrl+V` 复制粘贴 · `Ctrl+D` 再制 · `Ctrl+S` 保存 · `Ctrl+Z` / `Ctrl+Y` 撤销重做 · `Space` 播放/停止
 
 ---
+
+<a id="export"></a>
 
 ## 🧱 命令方块导出与多人复刻
 
@@ -246,14 +260,18 @@ src/main/java/com/particlepanel/
 
 ---
 
+<a id="credits"></a>
+
 ## 📦 前置模组与致谢
 
-- **核心前置模组**：[**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock)（作者：`noone89`，基于 CC0 协议原模组 *AnotherColorBlock* 的社区维护版，采用 GPL-3.0 协议）  
-  ParticlePanel 并非独立粒子渲染引擎——所有粒子的实际生成与表达式求值均由 `AnotherColorBlock` 的 `ParticleUtil` 与表达式系统驱动。请务必前往原仓库支持或下载匹配版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
+- **核心前置模组**：[**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock)（作者：`noone89`，基于 CC0 协议原模组 *AnotherColorBlock* 的社区维护版，采用 **GNU GPL-3.0** 协议）  
+  ParticlePanel 并非独立粒子渲染引擎——所有粒子的实际生成与表达式求值均直接调用 `AnotherColorBlock` 的 `ParticleUtil` 与表达式系统，未复制或重打包前置模组源码。请务必前往原仓库支持或下载匹配版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
 - **依赖框架**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **开源协议**：本项目以 **[GNU GPL-3.0](LICENSE)** 协议开源，与 *AnotherColorBlock* 原作者及 Mojang Studios 无关。
+- **开源协议**：本项目以 **[GNU GPL-3.0](LICENSE)** 协议开源，与前置模组 `AnotherColorBlock` 的 GPL-3.0 协议完全兼容；本项目与 `noone89`、原 CC0 作品作者及 Mojang Studios 均无任何隶属、赞助或认可关系。
 
 ---
+
+<a id="star-history"></a>
 
 ## 📈 项目增长 · Star History
 
