@@ -77,6 +77,33 @@ public final class RoundedRectRenderer {
         blitCorner(g, tile, x + w - r, y + h - r, r, half, half, halfPx, argb);
     }
 
+    /** Rounds only the top-left and top-right corners while keeping the bottom edge flat. */
+    public static void drawTopRoundedFill(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int argb) {
+        if (w <= 0 || h <= 0 || (argb >>> 24) == 0) {
+            return;
+        }
+        int r = Math.max(0, Math.min(radius, Math.min(w / 2, h)));
+        if (r <= 0 || !ensureAtlas()) {
+            g.fill(x, y, x + w, y + h, argb);
+            return;
+        }
+        Tile tile = FILL_TILES[Math.min(MAX_RADIUS, r)];
+        if (tile == null) {
+            g.fill(x, y, x + w, y + h, argb);
+            return;
+        }
+        if (w > r * 2) {
+            g.fill(x + r, y, x + w - r, y + r, argb);
+        }
+        if (h > r) {
+            g.fill(x, y + r, x + w, y + h, argb);
+        }
+        float half = tile.diamPx * 0.5f;
+        int halfPx = tile.diamPx / 2;
+        blitCorner(g, tile, x, y, r, 0f, 0f, halfPx, argb);
+        blitCorner(g, tile, x + w - r, y, r, half, 0f, halfPx, argb);
+    }
+
     public static void drawBorder(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int argb) {
         if (w < 2 || h < 2 || (argb >>> 24) == 0) {
             return;

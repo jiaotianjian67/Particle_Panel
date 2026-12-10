@@ -448,7 +448,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         boolean hov = hover(x, y, w, 11);
         int fill = active ? cfg.headerBg(true) : (hov ? cfg.btnFill(true, true) : 0x00000000);
         int border = active ? cfg.accent() : (hov ? cfg.borderHover() : cfg.border());
-        Ui.roundedFrame(g, x, y, w, 11, Math.min(2, cfg.radius()), fill, border);
+        Ui.roundedFrame(g, x, y, w, 11, cfg.controlRadius(11), fill, border);
         Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : cfg.textDim());
         hot(id, x, y, w, 11);
         return x + w + 2;
@@ -538,7 +538,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int h = Math.min(276, this.height - 14);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.roundedFrame(g, x, y, w, h, Math.min(6, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), cfg.panelBgElevated(), cfg.accent());
         Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "烟花预设图库 · 按住预览图可 3D 拖拽旋转（双击复位）", true);
 
         // Category filter tabs across the top
@@ -605,7 +605,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 continue;
             }
             boolean hov = hover(cx, cy, cardW, cardH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
-            Ui.roundedFrame(g, cx, cy, cardW, cardH, Math.min(4, cfg.radius()),
+            Ui.roundedFrame(g, cx, cy, cardW, cardH, cfg.innerRadius(cfg.panelRadius()),
                     hov ? cfg.panelBgElevated() : cfg.panelBg(), hov ? cfg.accent() : cfg.border());
             int imgW = cardW - 8;
             int imgH = 56;
@@ -1027,7 +1027,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private void drawValueBox(GuiGraphicsExtractor g, int x, int y, int w, int h, String field, String text, int leftPad) {
         UiThemeConfig cfg = Ui.theme();
         boolean editing = field.equals(this.editKey);
-        Ui.roundedFrame(g, x, y, w, h, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
+        Ui.roundedFrame(g, x, y, w, h, cfg.controlRadius(h), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         String fitted = Ui.fit(this.font, text, w - 4 - leftPad);
         if (editing && this.editSelectAll && !fitted.isEmpty()) {
             g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + Ui.textWidth(this.font, fitted), y + h - 1, cfg.rowSelectedFill());

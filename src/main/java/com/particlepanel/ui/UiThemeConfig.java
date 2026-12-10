@@ -84,13 +84,14 @@ public final class UiThemeConfig {
     private static final class PersistModel {
         String activePreset = UiThemePreset.AXIOM.name();
         String fontFamily = "SYSTEM";
-        int fontSizePct = 85;
+        int fontSizePct = 100;
+        int fontScaleVersion = 0; // Missing in v1 configs -> 0, triggers 85->100 baseline migration
         Map<String, StyleSettings> presets = new LinkedHashMap<>();
     }
 
     private UiThemePreset activePreset = UiThemePreset.AXIOM;
     private String fontFamily = "SYSTEM";
-    private int fontSizePct = 85;
+    private int fontSizePct = 100;
     private final Map<UiThemePreset, StyleSettings> settings = new LinkedHashMap<>();
     private static List<String> cachedAvailableFonts;
 
@@ -122,11 +123,11 @@ public final class UiThemeConfig {
     }
 
     public int fontSizePct() {
-        return Math.max(70, Math.min(130, this.fontSizePct));
+        return Math.max(75, Math.min(150, this.fontSizePct));
     }
 
     public void setFontSizePct(int pct) {
-        this.fontSizePct = Math.max(70, Math.min(130, pct));
+        this.fontSizePct = Math.max(75, Math.min(150, pct));
     }
 
     public void setFontSizePctAndSave(int pct) {
@@ -135,7 +136,7 @@ public final class UiThemeConfig {
     }
 
     public float fontSizeLogical() {
-        return 8.5f * fontSizePct() / 100.0f;
+        return 7.25f * fontSizePct() / 100.0f;
     }
 
     public static List<String> availableFonts() {
@@ -207,7 +208,7 @@ public final class UiThemeConfig {
     public void resetCurrent() {
         this.settings.put(this.activePreset, StyleSettings.defaultsFor(this.activePreset));
         this.fontFamily = "SYSTEM";
-        this.fontSizePct = 85;
+        this.fontSizePct = 100;
         save();
     }
 
@@ -358,15 +359,28 @@ public final class UiThemeConfig {
     }
 
     public int radius() {
+        return panelRadius();
+    }
+
+    public int panelRadius() {
         return current().cornerRadius;
     }
 
-    public int buttonRadius(int h) {
+    public int controlRadius(int h) {
         StyleSettings s = current();
-        if (this.activePreset == UiThemePreset.GOOGLE && s.googlePillButtons) {
-            return Math.max(s.cornerRadius, h / 2);
+        int maxR = Math.max(0, h / 2);
+        if (this.activePreset == UiThemePreset.GOOGLE && s.googlePillButtons && s.cornerRadius > 0) {
+            return Math.min(maxR, Math.max(s.cornerRadius, maxR));
         }
-        return Math.min(s.cornerRadius, Math.max(0, h / 2));
+        return Math.min(s.cornerRadius, maxR);
+    }
+
+    public int innerRadius(int outerR) {
+        return Math.max(0, outerR - 1);
+    }
+
+    public int buttonRadius(int h) {
+        return controlRadius(h);
     }
 
     public int tileGapPx() {
@@ -418,8 +432,12 @@ public final class UiThemeConfig {
                 if (loaded.fontFamily != null && !loaded.fontFamily.isBlank()) {
                     this.fontFamily = loaded.fontFamily;
                 }
-                if (loaded.fontSizePct >= 70 && loaded.fontSizePct <= 130) {
-                    this.fontSizePct = loaded.fontSizePct;
+                if (loaded.fontSizePct >= 60 && loaded.fontSizePct <= 150) {
+                    if (loaded.fontScaleVersion < 2) {
+                        this.fontSizePct = Math.max(75, Math.min(150, Math.round(loaded.fontSizePct / 0.85f)));
+                    } else {
+                        this.fontSizePct = Math.max(75, Math.min(150, loaded.fontSizePct));
+                    }
                 }
                 if (loaded.presets != null) {
                     for (UiThemePreset p : UiThemePreset.values()) {
@@ -444,6 +462,7 @@ public final class UiThemeConfig {
             model.activePreset = this.activePreset.name();
             model.fontFamily = fontFamily();
             model.fontSizePct = fontSizePct();
+            model.fontScaleVersion = 2;
             for (UiThemePreset p : UiThemePreset.values()) {
                 StyleSettings s = this.settings.get(p);
                 if (s != null) {

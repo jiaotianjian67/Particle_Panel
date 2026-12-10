@@ -115,7 +115,7 @@ public final class UiThemeDialog {
         int x = (screenW - w) / 2;
         int y = (screenH - h) / 2;
 
-        Ui.roundedFrame(g, x, y, w, h, Math.min(6, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), cfg.panelBgElevated(), cfg.accent());
         Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "外观风格设置 · 当前: " + active.zh, true);
 
         // Preset strip (5 equal buttons across full dialog width)
@@ -147,7 +147,7 @@ public final class UiThemeDialog {
         int ry = topContentY;
         ry = drawSlider(g, font, cfg, px, ry, leftW, "透明度", s.opacity + "%", (s.opacity - 35) / 65.0, mouseX, mouseY, 1);
         ry = drawSlider(g, font, cfg, px, ry, leftW, "圆角", s.cornerRadius + "px", s.cornerRadius / 8.0, mouseX, mouseY, 2);
-        ry = drawSlider(g, font, cfg, px, ry, leftW, "字号", cfg.fontSizePct() + "%", (cfg.fontSizePct() - 70) / 60.0, mouseX, mouseY, 5);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "字号", cfg.fontSizePct() + "%", (cfg.fontSizePct() - 75) / 75.0, mouseX, mouseY, 5);
 
         // Density + Font dropdown drawer trigger row
         String densTxt = switch (s.density) {
@@ -282,8 +282,9 @@ public final class UiThemeDialog {
         this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll));
 
         // Soft backdrop shadow + elevated drawer frame
-        Ui.roundedFill(g, dx + 2, dy + 2, dw, dh, Math.min(5, Math.max(2, cfg.radius())), 0x66000000);
-        Ui.roundedFrame(g, dx, dy, dw, dh, Math.min(4, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
+        int dr = cfg.panelRadius();
+        Ui.roundedFill(g, dx + 2, dy + 2, dw, dh, dr, 0x66000000);
+        Ui.roundedFrame(g, dx, dy, dw, dh, dr, cfg.panelBgElevated(), cfg.accent());
 
         String currentFam = cfg.fontFamily();
         int scrollBarW = this.fontDropdownMaxScroll > 0 ? 4 : 0;
@@ -344,12 +345,13 @@ public final class UiThemeDialog {
         }
         double clamped = Math.max(0.0, Math.min(1.0, norm));
         boolean hov = Ui.hover(mouseX, mouseY, trackX - 2, trackY - 2, trackW + 4, trackH + 4);
-        Ui.roundedFrame(g, trackX, trackY, trackW, trackH, Math.min(3, cfg.radius()), cfg.inputBg(false),
+        int tr = cfg.controlRadius(trackH);
+        Ui.roundedFrame(g, trackX, trackY, trackW, trackH, tr, cfg.inputBg(false),
                 (hov || this.dragTarget == dragKind) ? cfg.accent() : cfg.border());
         int fillW = Math.max(2, (int) Math.round((trackW - 2) * clamped));
-        Ui.roundedFill(g, trackX + 1, trackY + 1, fillW, trackH - 2, Math.min(2, cfg.radius()), cfg.accent());
+        Ui.roundedFill(g, trackX + 1, trackY + 1, fillW, trackH - 2, cfg.innerRadius(tr), cfg.accent());
         int knobX = trackX + 1 + Math.max(0, Math.min(trackW - 5, (int) Math.round((trackW - 5) * clamped)));
-        g.fill(knobX, trackY - 1, knobX + 4, trackY + trackH + 1, 0xFFF2F6FF);
+        RoundedRectRenderer.drawFill(g, knobX, trackY - 1, 4, trackH + 2, Math.min(2, cfg.panelRadius()), 0xFFF2F6FF);
 
         Ui.text(g, font, valueText, trackX + trackW + 5, y + Math.max(1, (12 - Ui.lineHeight(font)) / 2), cfg.text());
         return y + 15;
@@ -415,7 +417,7 @@ public final class UiThemeDialog {
         int hxBox = this.svX + swSize + 5;
         int hwBox = Math.max(54, this.svW - swSize - 5);
         String hexTxt = editing ? ("#" + this.hexBuffer) : ("#" + hex(activeRgb));
-        Ui.roundedFrame(g, hxBox, iy + 11, hwBox, 11, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
+        Ui.roundedFrame(g, hxBox, iy + 11, hwBox, 11, cfg.controlRadius(11), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         Ui.text(g, font, Ui.fit(font, hexTxt, hwBox - 4), hxBox + 3, iy + 12, editing ? 0xFFFFFFFF : cfg.text());
         hots.add("theme:hex:" + hexKey, hxBox, iy + 11, hwBox, 11);
     }
@@ -514,7 +516,7 @@ public final class UiThemeDialog {
         } else if (dragKind == 2) {
             cfg.current().cornerRadius = (int) Math.round(t * 8.0);
         } else {
-            cfg.setFontSizePct((int) Math.round(70.0 + t * 60.0));
+            cfg.setFontSizePct((int) Math.round(75.0 + t * 75.0));
         }
         cfg.current().clamp();
     }

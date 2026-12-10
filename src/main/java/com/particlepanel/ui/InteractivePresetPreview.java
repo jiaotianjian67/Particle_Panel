@@ -80,9 +80,10 @@ public final class InteractivePresetPreview {
         final int[] rgb;
         final int mainColor;
         final boolean groundUpward;
+        final boolean staggered;
 
         FireworkModel(float[] dirX, float[] dirY, float[] dirZ, float[] layerDelay,
-                float[] grav, float[] twinkle, int[] rgb, int mainColor, boolean groundUpward) {
+                float[] grav, float[] twinkle, int[] rgb, int mainColor, boolean groundUpward, boolean staggered) {
             this.dirX = dirX;
             this.dirY = dirY;
             this.dirZ = dirZ;
@@ -92,11 +93,13 @@ public final class InteractivePresetPreview {
             this.rgb = rgb;
             this.mainColor = mainColor;
             this.groundUpward = groundUpward;
+            this.staggered = staggered;
         }
     }
 
     private static LinearDynamicTexture glowTexture;
     private static boolean glowRegistered;
+    private static double frameNowSec;
 
     private static final Map<PresetKind, ParticleModel> PARTICLE_MODELS = new HashMap<>();
     private static final LinkedHashMap<String, FireworkModel> FIREWORK_MODELS =
@@ -119,6 +122,7 @@ public final class InteractivePresetPreview {
 
     public static void beginGalleryRender() {
         HITS.clear();
+        frameNowSec = System.nanoTime() * 1.0e-9;
     }
 
     public static boolean isDragging() {
@@ -144,8 +148,10 @@ public final class InteractivePresetPreview {
                     return true;
                 }
                 if (!cam.manual) {
-                    double now = System.nanoTime() * 1.0e-9;
-                    cam.yaw = (float) (now * 0.65 + cam.cardIdx * 0.72);
+                    double now = frameNowSec > 0.0 ? frameNowSec : System.nanoTime() * 1.0e-9;
+                    double speed = hit.key.startsWith("fw:") ? 0.58 : 0.85;
+                    double mult = hit.key.startsWith("fw:") ? 0.55 : 0.72;
+                    cam.yaw = (float) (now * speed + cam.cardIdx * mult);
                     cam.manual = true;
                 }
                 activeDragKey = hit.key;
@@ -189,15 +195,15 @@ public final class InteractivePresetPreview {
         boolean dragging = key.equals(activeDragKey);
         UiThemeConfig cfg = Ui.theme();
         g.fillGradient(x, y, x + w, y + h, 0xFF060A14, 0xFF0E1629);
-        RoundedRectRenderer.drawBorder(g, x, y, w, h, 2,
+        RoundedRectRenderer.drawBorder(g, x, y, w, h, Math.min(4, cfg.innerRadius(cfg.panelRadius())),
                 dragging ? cfg.accent() : (cardHovered ? cfg.borderHover() : 0x552E3A52));
 
         if (!ensureGlowTexture()) {
             return;
         }
 
-        double now = System.nanoTime() * 1.0e-9;
-        float yaw = cam.manual ? cam.yaw : (float) (now * 0.65 + cardIndex * 0.72);
+        double now = frameNowSec > 0.0 ? frameNowSec : System.nanoTime() * 1.0e-9;
+        float yaw = cam.manual ? cam.yaw : (float) (now * 0.85 + cardIndex * 0.72);
         float pitch = cam.pitch;
 
         ParticleModel model = PARTICLE_MODELS.computeIfAbsent(kind, InteractivePresetPreview::buildParticleModel);
@@ -207,11 +213,11 @@ public final class InteractivePresetPreview {
         double cx = x + w * 0.5;
         double cy = y + h * 0.52;
 
+        drawFloorRing(g, (int) Math.round(cx), (int) Math.round(cy), yaw, pitch, scalePx, 0.85f, -0.82f, 3.1f);
+
         g.pose().pushMatrix();
         g.pose().translate((float) cx, (float) cy);
         g.pose().scale(0.25f, 0.25f);
-
-        drawFloorRing(g, yaw, pitch, scalePx, 0.85f, -0.82f, 3.1f);
 
         float cosY = (float) Math.cos(yaw);
         float sinY = (float) Math.sin(yaw);
@@ -220,7 +226,7 @@ public final class InteractivePresetPreview {
 
         int n = model.x.length;
         for (int i = 0; i < n; i++) {
-            float pulse = 1.0f + 0.055f * (float) Math.sin(now * 2.6 + model.phase[i]);
+            float pulse = 1.0f + 0.045f * (float) Math.sin(now * 3.0 + model.phase[i]);
             float px = model.x[i] * pulse;
             float py = model.y[i] * pulse;
             float pz = model.z[i] * pulse;
@@ -234,11 +240,12 @@ public final class InteractivePresetPreview {
             float sx4 = (float) (rx * scalePx * depth * 4.0);
             float sy4 = (float) (-ry * scalePx * depth * 4.0);
 
-            float alphaF = Math.max(0.45f, Math.min(1.0f, 0.68f + tz * 0.28f));
-            int alpha = (int) (alphaF * 235f);
-            int size4 = Math.max(12, Math.min(26, Math.round(16f * depth)));
+            float alphaF = Math.max(0.38f, Math.min(1.0f, 0.65f + tz * 0.35f));
+            int alpha = (int) (alphaF * 245f);
+            int size4 = Math.max(7, Math.min(14, Math.round(9.5f * depth)));
             int half = size4 / 2;
-            int col = (alpha << 24) | (model.rgb[i] & 0xFFFFFF);
+            int rgb = tz > 0.15f ? ColorUtil.lerp(model.rgb[i], 0xFFFFFF, 0.18) : model.rgb[i];
+            int col = (alpha << 24) | (rgb & 0xFFFFFF);
 
             g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
                     Math.round(sx4) - half, Math.round(sy4) - half,
@@ -264,31 +271,31 @@ public final class InteractivePresetPreview {
         boolean dragging = key.equals(activeDragKey);
         UiThemeConfig cfg = Ui.theme();
         g.fillGradient(x, y, x + w, y + h, 0xFF050812, 0xFF0D1426);
-        RoundedRectRenderer.drawBorder(g, x, y, w, h, 2,
+        RoundedRectRenderer.drawBorder(g, x, y, w, h, Math.min(4, cfg.innerRadius(cfg.panelRadius())),
                 dragging ? cfg.accent() : (cardHovered ? cfg.borderHover() : 0x552E3A52));
 
         if (!ensureGlowTexture()) {
             return;
         }
 
-        double now = System.nanoTime() * 1.0e-9;
-        float yaw = cam.manual ? cam.yaw : (float) (now * 0.42 + cardIndex * 0.55);
+        double now = frameNowSec > 0.0 ? frameNowSec : System.nanoTime() * 1.0e-9;
+        float yaw = cam.manual ? cam.yaw : (float) (now * 0.58 + cardIndex * 0.55);
         float pitch = cam.pitch;
         FireworkModel model = FIREWORK_MODELS.computeIfAbsent(preset.id, id -> buildFireworkModel(preset));
 
-        double cycleSec = 3.2;
-        double phase = ((now + cardIndex * 0.47) % cycleSec) / cycleSec;
+        double cycleSec = 2.65;
+        double phase = ((now + cardIndex * 0.43) % cycleSec) / cycleSec;
 
         g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
         double scalePx = Math.min(w * 0.44, h * 0.47);
         double cx = x + w * 0.5;
         double cy = y + h * 0.51;
 
+        drawFloorRing(g, (int) Math.round(cx), (int) Math.round(cy), yaw, pitch, scalePx, 0.90f, -0.92f, 3.1f);
+
         g.pose().pushMatrix();
         g.pose().translate((float) cx, (float) cy);
         g.pose().scale(0.25f, 0.25f);
-
-        drawFloorRing(g, yaw, pitch, scalePx, 0.90f, -0.92f, 3.1f);
 
         float cosY = (float) Math.cos(yaw);
         float sinY = (float) Math.sin(yaw);
@@ -296,13 +303,13 @@ public final class InteractivePresetPreview {
         float sinP = (float) Math.sin(pitch);
 
         // If user is actively dragging a shell card, hold phase in peak burst so 3D inspection is clear
-        if (dragging && (phase < 0.22 || phase > 0.86)) {
-            phase = 0.52;
+        if (dragging && (phase < 0.20 || phase > 0.88)) {
+            phase = 0.50;
         }
 
-        if (phase < 0.16 && !model.groundUpward) {
+        if (phase < 0.13 && !model.groundUpward) {
             // Launch phase: glowing trail rising from ground ring toward burst center
-            double t = phase / 0.16;
+            double t = phase / 0.13;
             double ease = 1.0 - Math.pow(1.0 - t, 1.8);
             double headY = -0.92 + ease * 0.94;
             for (int k = 0; k < 6; k++) {
@@ -313,25 +320,24 @@ public final class InteractivePresetPreview {
                 float ry = (float) (ty * cosP);
                 float tz = (float) (ty * sinP);
                 float depth = 3.1f / Math.max(1.1f, 3.1f - tz * 0.7f);
-                int sx4 = 0;
                 int sy4 = Math.round((float) (-ry * scalePx * depth * 4.0));
                 float fade = 1.0f - k * 0.16f;
-                int size4 = k == 0 ? 28 : Math.max(10, 22 - k * 2);
-                int alpha = Math.max(30, Math.min(255, Math.round(fade * 235)));
+                int size4 = k == 0 ? 18 : Math.max(7, 14 - k * 2);
+                int alpha = Math.max(40, Math.min(255, Math.round(fade * 240)));
                 int colRgb = k == 0 ? 0xFFF3D4 : (k < 3 ? 0xFFB84D : model.mainColor);
                 g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
-                        sx4 - size4 / 2, sy4 - size4 / 2,
+                        -size4 / 2, sy4 - size4 / 2,
                         0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
                         (alpha << 24) | (colRgb & 0xFFFFFF));
             }
         } else {
-            double rawBurst = model.groundUpward ? (phase / 0.96) : ((phase - 0.16) / 0.82);
+            double rawBurst = model.groundUpward ? (phase / 0.97) : ((phase - 0.13) / 0.87);
             double u = Math.max(0.0, Math.min(1.0, rawBurst));
 
-            // Center flash bloom at ignition
-            if (u < 0.16) {
-                float flashA = (float) Math.sin((u / 0.16) * Math.PI) * 0.85f;
-                int size4 = Math.round(52f * (0.6f + (float) u * 2.2f));
+            // Sharp center flash bloom at ignition
+            if (u < 0.14) {
+                float flashA = (float) Math.sin((u / 0.14) * Math.PI) * 0.82f;
+                int size4 = Math.round(36f * (0.5f + (float) u * 2.0f));
                 int alpha = Math.max(0, Math.min(255, Math.round(flashA * 255f)));
                 int flashCol = (alpha << 24) | ColorUtil.lerp(0xFFFFFF, model.mainColor, 0.35);
                 float by = model.groundUpward ? -0.90f : 0.0f;
@@ -345,24 +351,43 @@ public final class InteractivePresetPreview {
 
             int n = model.dirX.length;
             float baseOriginY = model.groundUpward ? -0.90f : 0.02f;
+            float commonSpread = !model.staggered ? (float) (1.0 - Math.exp(-u * 4.1)) : 0f;
+            float commonSpPrev = (!model.staggered && u > 0.08) ? (float) (1.0 - Math.exp(-Math.max(0.0, u - 0.065) * 4.1)) : 0f;
+            float commonU2 = (float) (u * u);
+            float commonUPrev2 = (float) (Math.max(0.0, u - 0.065) * Math.max(0.0, u - 0.065));
+
             for (int i = 0; i < n; i++) {
-                double lu = (u - model.layerDelay[i]) / Math.max(0.25, 1.0 - model.layerDelay[i]);
-                if (lu <= 0.0 || lu >= 1.0) {
-                    continue;
-                }
-                double fade = lu < 0.68 ? 1.0 : Math.max(0.18, 1.0 - (lu - 0.68) / 0.32);
-                if (model.twinkle[i] > 0.25f) {
-                    double tw = 0.55 + 0.45 * Math.sin(now * 24.0 + i * 2.3);
-                    fade *= (1.0 - model.twinkle[i] * 0.55) + tw * model.twinkle[i] * 0.55;
-                }
-                int alpha = Math.max(0, Math.min(255, (int) Math.round(fade * 245.0)));
-                if (alpha <= 8) {
-                    continue;
+                double lu;
+                float spread;
+                float spPrev;
+                float lu2;
+                float luPrev2;
+                if (!model.staggered) {
+                    lu = u;
+                    spread = commonSpread;
+                    spPrev = commonSpPrev;
+                    lu2 = commonU2;
+                    luPrev2 = commonUPrev2;
+                } else {
+                    lu = (u - model.layerDelay[i]) / Math.max(0.25, 1.0 - model.layerDelay[i]);
+                    if (lu <= 0.0 || lu >= 1.0) {
+                        continue;
+                    }
+                    spread = (float) (1.0 - Math.exp(-lu * 4.1));
+                    double luPrev = Math.max(0.0, lu - 0.065);
+                    spPrev = lu > 0.08 && lu < 0.58 ? (float) (1.0 - Math.exp(-luPrev * 4.1)) : 0f;
+                    lu2 = (float) (lu * lu);
+                    luPrev2 = (float) (luPrev * luPrev);
                 }
 
-                float spread = (float) (1.0 - Math.exp(-lu * 4.1));
+                double fade = lu < 0.70 ? 1.0 : Math.max(0.18, 1.0 - (lu - 0.70) / 0.30);
+                if (model.twinkle[i] > 0.25f) {
+                    double tw = 0.55 + 0.45 * Math.sin(now * 26.0 + i * 2.3);
+                    fade *= (1.0 - model.twinkle[i] * 0.55) + tw * model.twinkle[i] * 0.55;
+                }
+
                 float px = model.dirX[i] * spread;
-                float py = baseOriginY + model.dirY[i] * spread - model.grav[i] * (float) (lu * lu);
+                float py = baseOriginY + model.dirY[i] * spread - model.grav[i] * lu2;
                 float pz = model.dirZ[i] * spread;
 
                 float rx = px * cosY - pz * sinY;
@@ -374,12 +399,18 @@ public final class InteractivePresetPreview {
                 float sx4 = (float) (rx * scalePx * depth * 4.0);
                 float sy4 = (float) (-ry * scalePx * depth * 4.0);
 
-                // Subtle motion trail ghost just behind star
-                if (lu > 0.07) {
-                    double luPrev = Math.max(0.0, lu - 0.065);
-                    float spPrev = (float) (1.0 - Math.exp(-luPrev * 4.1));
+                double depthAlpha = fade * Math.max(0.40, Math.min(1.0, 0.72 + tz * 0.28));
+                int alpha = Math.max(0, Math.min(255, (int) Math.round(depthAlpha * 250.0)));
+                if (alpha <= 8) {
+                    continue;
+                }
+
+                int starRgb = tz > 0.15f ? ColorUtil.lerp(model.rgb[i], 0xFFFFFF, 0.18) : model.rgb[i];
+
+                // Subtle motion trail ghost only on every 2nd star during mid-expansion
+                if ((i & 1) == 0 && lu > 0.08 && lu < 0.58) {
                     float px0 = model.dirX[i] * spPrev;
-                    float py0 = baseOriginY + model.dirY[i] * spPrev - model.grav[i] * (float) (luPrev * luPrev);
+                    float py0 = baseOriginY + model.dirY[i] * spPrev - model.grav[i] * luPrev2;
                     float pz0 = model.dirZ[i] * spPrev;
                     float rx0 = px0 * cosY - pz0 * sinY;
                     float rz0 = px0 * sinY + pz0 * cosY;
@@ -388,20 +419,20 @@ public final class InteractivePresetPreview {
                     float depth0 = 3.0f / Math.max(1.1f, 3.0f - tz0 * 0.72f);
                     float sx0 = (float) (rx0 * scalePx * depth0 * 4.0);
                     float sy0 = (float) (-ry0 * scalePx * depth0 * 4.0);
-                    int tAlpha = Math.max(0, Math.round(alpha * 0.42f));
-                    int tSize = Math.max(10, Math.round(13f * depth0));
+                    int tAlpha = Math.max(0, Math.round(alpha * 0.38f));
+                    int tSize = Math.max(6, Math.round(8.5f * depth0));
                     g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
                             Math.round((sx4 + sx0) * 0.5f) - tSize / 2,
                             Math.round((sy4 + sy0) * 0.5f) - tSize / 2,
                             0f, 0f, tSize, tSize, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
-                            (tAlpha << 24) | (model.rgb[i] & 0xFFFFFF));
+                            (tAlpha << 24) | (starRgb & 0xFFFFFF));
                 }
 
-                int size4 = Math.max(12, Math.min(26, Math.round((17.5f - (float) lu * 3.5f) * depth)));
+                int size4 = Math.max(7, Math.min(14, Math.round((10.5f - (float) lu * 2.5f) * depth)));
                 g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
                         Math.round(sx4) - size4 / 2, Math.round(sy4) - size4 / 2,
                         0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
-                        (alpha << 24) | (model.rgb[i] & 0xFFFFFF));
+                        (alpha << 24) | (starRgb & 0xFFFFFF));
             }
         }
         g.pose().popMatrix();
@@ -411,14 +442,14 @@ public final class InteractivePresetPreview {
         g.disableScissor();
     }
 
-    private static void drawFloorRing(GuiGraphicsExtractor g, float yaw, float pitch, double scalePx,
+    private static void drawFloorRing(GuiGraphicsExtractor g, int cx, int cy, float yaw, float pitch, double scalePx,
             float ringR, float ringY, float camDist) {
         float cosY = (float) Math.cos(yaw);
         float sinY = (float) Math.sin(yaw);
         float cosP = (float) Math.cos(pitch);
         float sinP = (float) Math.sin(pitch);
-        for (int i = 0; i < 12; i++) {
-            double ang = (i / 12.0) * Math.PI * 2.0;
+        for (int i = 0; i < 8; i++) {
+            double ang = (i / 8.0) * Math.PI * 2.0;
             float px = (float) (Math.cos(ang) * ringR);
             float pz = (float) (Math.sin(ang) * ringR);
             float rx = px * cosY - pz * sinY;
@@ -426,10 +457,9 @@ public final class InteractivePresetPreview {
             float ry = ringY * cosP - rz * sinP;
             float tz = ringY * sinP + rz * cosP;
             float depth = camDist / Math.max(1.1f, camDist - tz * 0.65f);
-            int sx4 = Math.round((float) (rx * scalePx * depth * 4.0));
-            int sy4 = Math.round((float) (-ry * scalePx * depth * 4.0));
-            g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID, sx4 - 4, sy4 - 4,
-                    0f, 0f, 8, 8, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, 0x36647B9E);
+            int sx = cx + Math.round((float) (rx * scalePx * depth));
+            int sy = cy + Math.round((float) (-ry * scalePx * depth));
+            g.fill(sx, sy, sx + 1, sy + 1, 0x44647B9E);
         }
     }
 
@@ -474,7 +504,7 @@ public final class InteractivePresetPreview {
         layer.scale = 1.0;
         layer.count = Math.min(360, Math.max(180, kind.count));
         List<Seed> seeds = ShapeGen.generate(layer, new Random(kind.ordinal() * 31337L + 7L));
-        int count = Math.min(200, seeds.size());
+        int count = Math.min(128, seeds.size());
         if (count == 0) {
             return new ParticleModel(new float[0], new float[0], new float[0], new float[0], new int[0]);
         }
@@ -521,7 +551,7 @@ public final class InteractivePresetPreview {
         }
         if (allSeeds.isEmpty()) {
             return new FireworkModel(new float[0], new float[0], new float[0], new float[0],
-                    new float[0], new float[0], new int[0], preset.color1, false);
+                    new float[0], new float[0], new int[0], preset.color1, false, false);
         }
 
         double maxAbs = 0.001;
@@ -529,7 +559,7 @@ public final class InteractivePresetPreview {
             maxAbs = Math.max(maxAbs, Math.max(Math.abs(s.x()), Math.max(Math.abs(s.y()), Math.abs(s.z()))));
         }
 
-        int count = Math.min(180, allSeeds.size());
+        int count = Math.min(112, allSeeds.size());
         FireworkFamily fam = preset.family;
         float baseGrav = switch (fam) {
             case WILLOW, HORSETAIL, PALM, WATERFALL -> 0.42f;
@@ -569,7 +599,7 @@ public final class InteractivePresetPreview {
             int b = clamp255(Math.round(s.b() * 255f));
             rgb[idx] = (r << 16) | (gr << 8) | b;
         }
-        return new FireworkModel(dx, dy, dz, delay, grav, twinkle, rgb, preset.color1, groundUp);
+        return new FireworkModel(dx, dy, dz, delay, grav, twinkle, rgb, preset.color1, groundUp, staggered);
     }
 
     private static boolean ensureGlowTexture() {
@@ -592,7 +622,10 @@ public final class InteractivePresetPreview {
                     continue;
                 }
                 double edgeFade = Math.sqrt(Math.max(0.0, 1.0 - r2));
-                double a = (0.85 * Math.exp(-r2 * 10.5) + 0.45 * Math.exp(-r2 * 2.8)) * edgeFade;
+                double a = (0.95 * Math.exp(-r2 * 15.0) + 0.16 * Math.exp(-r2 * 5.0)) * edgeFade;
+                if (r2 < 0.09) {
+                    a = Math.max(a, 0.96);
+                }
                 int ia = clamp255((int) Math.round(Math.min(1.0, Math.max(0.0, a)) * 255.0));
                 img.setPixel(px, py, ia == 0 ? 0 : ((ia << 24) | 0xFFFFFF));
             }

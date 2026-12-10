@@ -52,7 +52,7 @@ public final class Ui {
     }
 
     public static void frame(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int border) {
-        roundedFrame(g, x, y, w, h, Math.min(4, theme().radius()), fill, border);
+        roundedFrame(g, x, y, w, h, theme().panelRadius(), fill, border);
     }
 
     /**
@@ -63,22 +63,23 @@ public final class Ui {
         UiThemeConfig cfg = theme();
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
-        int r = preset == UiThemePreset.GOOGLE || preset == UiThemePreset.VSCODE ? cfg.radius() : Math.min(2, cfg.radius());
+        int r = cfg.panelRadius();
+        int inset = Math.max(1, r / 2);
         int border = cfg.border();
         roundedFrame(g, x, y, w, h, r, cfg.panelBg(), border);
-        if (preset == UiThemePreset.VS && s.vsBevelDivider && w > 4 && h > 4) {
-            g.fill(x + 1, y + 1, x + w - 1, y + 2, 0x22FFFFFF);
-            g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, 0x33000000);
+        if (preset == UiThemePreset.VS && s.vsBevelDivider && w > inset * 2 + 2 && h > inset * 2 + 2) {
+            g.fill(x + inset, y + 1, x + w - inset, y + 2, 0x22FFFFFF);
+            g.fill(x + inset, y + h - 2, x + w - inset, y + h - 1, 0x33000000);
         }
-        if (preset == UiThemePreset.VS && s.vsTabTopBar && w > 4) {
+        if (preset == UiThemePreset.VS && s.vsTabTopBar && w > inset * 2 + 2) {
             int stripeCol = s.vsDebugPurple ? cfg.accent2() : cfg.accent();
-            g.fill(x + 1, y + 1, x + w - 1, y + 2, stripeCol);
+            g.fill(x + inset, y + 1, x + w - inset, y + 2, stripeCol);
         }
-        if (preset == UiThemePreset.VSCODE && s.vscodeActivityStripe && isLeftDock && h > 4) {
-            g.fill(x, y + 1, x + 2, y + h - 1, cfg.accent());
+        if (preset == UiThemePreset.VSCODE && s.vscodeActivityStripe && isLeftDock && h > inset * 2 + 2) {
+            g.fill(x, y + inset, x + 2, y + h - inset, cfg.accent());
         }
-        if (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe && h > 6) {
-            g.fill(x + 1, y + 2, x + 2, y + h - 2, cfg.accent());
+        if (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe && h > inset * 2 + 2) {
+            g.fill(x + 1, y + inset, x + 2, y + h - inset, cfg.accent());
         }
     }
 
@@ -90,15 +91,16 @@ public final class Ui {
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
         int bg = cfg.headerBg(active);
-        int r = preset == UiThemePreset.GOOGLE ? Math.min(cfg.radius(), h / 2) : Math.min(2, cfg.radius());
-        roundedFill(g, x, y, w, h, r, bg);
-        if (preset == UiThemePreset.VS && s.vsTabTopBar) {
-            g.fill(x, y, x + w, y + 1, s.vsDebugPurple ? cfg.accent2() : cfg.accent());
-        } else if (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe) {
-            g.fill(x, y + 1, x + 2, y + h - 1, cfg.accent2());
+        int r = Math.min(cfg.innerRadius(cfg.panelRadius()), Math.max(0, h / 2));
+        RoundedRectRenderer.drawTopRoundedFill(g, x, y, w, h, r, bg);
+        int stripeInset = Math.max(0, r / 2);
+        if (preset == UiThemePreset.VS && s.vsTabTopBar && w > stripeInset * 2 + 2) {
+            g.fill(x + stripeInset, y, x + w - stripeInset, y + 1, s.vsDebugPurple ? cfg.accent2() : cfg.accent());
+        } else if (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe && h > 4) {
+            g.fill(x, y + Math.max(1, r / 2), x + 2, y + h - 1, cfg.accent2());
         }
         boolean arrow = preset == UiThemePreset.AXIOM ? s.axiomDisclosureArrows : (preset == UiThemePreset.VS || preset == UiThemePreset.VSCODE);
-        int tx = x + (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe ? 5 : 4);
+        int tx = x + Math.max(4, Math.min(8, r)) + (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe ? 2 : 0);
         if (arrow) {
             drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD9E4F5);
             tx += 7;
@@ -112,7 +114,7 @@ public final class Ui {
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
         if (preset == UiThemePreset.AXIOM && s.axiomBlueHeaders) {
-            g.fill(x, y, x + w, y + h, cfg.headerBg(false));
+            RoundedRectRenderer.drawFill(g, x, y, w, h, Math.min(cfg.controlRadius(h), 4), cfg.headerBg(false));
             int tx = x + 3;
             if (s.axiomDisclosureArrows) {
                 drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD2E0F2);

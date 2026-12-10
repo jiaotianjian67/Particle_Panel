@@ -1253,9 +1253,9 @@ public final class DevAutoTest {
 
                     cfg.setFontSizePct(75);
                     int lhSmall = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
-                    cfg.setFontSizePct(120);
+                    cfg.setFontSizePct(135);
                     int lhLarge = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
-                    cfg.setFontSizePct(85);
+                    cfg.setFontSizePct(100);
                     boolean fontSizeOk = lhLarge > lhSmall;
 
                     boolean drawerOpened = ps.devClick("theme:font:toggle");
@@ -1299,6 +1299,15 @@ public final class DevAutoTest {
                 if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
                     shot(client, "viewport_theme_google.png");
                     ps.devClick("theme:preset:AXIOM");
+                    com.particlepanel.ui.UiThemeConfig.get().current().cornerRadius = 6;
+                    phase = 35;
+                    ticks = 0;
+                }
+            }
+            case 35 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme_radius6.png");
+                    com.particlepanel.ui.UiThemeConfig.get().current().cornerRadius = 0;
                     // Multi-layer P toggle close check: keep themeDialog open and press P directly!
                     ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;

@@ -70,6 +70,13 @@ public final class SystemFontRenderer {
     private static int activeFontSizePct = -1;
     private static int atlasResetCount;
 
+    private static float primaryOpticalMid;
+    private static float fallbackOpticalMid;
+    private static float primaryInkTop;
+    private static float primaryInkBottom;
+    private static float fallbackInkTop;
+    private static float fallbackInkBottom;
+
     private static java.awt.Font awtFont;
     private static java.awt.Font cjkFallbackFont;
     private static FontMetrics scratchMetrics;
@@ -116,7 +123,7 @@ public final class SystemFontRenderer {
         UiThemeConfig cfg = UiThemeConfig.get();
         if (!useSystemFont()) {
             int base = fallback == null ? 9 : fallback.lineHeight;
-            return Math.max(6, Math.round(base * (cfg.fontSizePct() / 100.0f)));
+            return Math.max(6, Math.round(base * (cfg.fontSizePct() / 100.0f) * 0.85f));
         }
         return Math.max(6, Math.round(cfg.fontSizeLogical() * 1.10f));
     }
@@ -128,7 +135,7 @@ public final class SystemFontRenderer {
         UiThemeConfig cfg = UiThemeConfig.get();
         if (!useSystemFont()) {
             int baseW = fallback == null ? text.length() * 6 : fallback.width(text);
-            return Math.max(1, Math.round(baseW * (cfg.fontSizePct() / 100.0f)));
+            return Math.max(1, Math.round(baseW * (cfg.fontSizePct() / 100.0f) * 0.85f));
         }
         if (!ensureFontState(false)) {
             return fallback == null ? text.length() * 6 : fallback.width(text);
@@ -163,7 +170,7 @@ public final class SystemFontRenderer {
         UiThemeConfig cfg = UiThemeConfig.get();
         if (!useSystemFont() || !ensureFontState(false) || !ensureAtlasTexture()) {
             if (fallback != null) {
-                float mcScale = cfg.fontSizePct() / 100.0f;
+                float mcScale = (cfg.fontSizePct() / 100.0f) * 0.85f;
                 if (Math.abs(mcScale - 1.0f) < 0.02f) {
                     g.text(fallback, text, x, y, argb, shadow);
                 } else {
@@ -281,6 +288,15 @@ public final class SystemFontRenderer {
             scratchG2.setFont(awtFont);
             scratchMetrics = scratchG2.getFontMetrics(awtFont);
             fallbackMetrics = scratchG2.getFontMetrics(cjkFallbackFont);
+            String primarySample = (awtFont.canDisplay('中') && awtFont.canDisplay('国')) ? "H0Ag中口国" : "H0Ag";
+            float[] pm = measureInkMetrics(awtFont, scratchMetrics, primarySample);
+            float[] fm = measureInkMetrics(cjkFallbackFont, fallbackMetrics, "中口国");
+            primaryOpticalMid = pm[0];
+            primaryInkTop = pm[1];
+            primaryInkBottom = pm[2];
+            fallbackOpticalMid = fm[0];
+            fallbackInkTop = fm[1];
+            fallbackInkBottom = fm[2];
             resetAtlas();
             return true;
         } catch (Throwable t) {
@@ -367,7 +383,12 @@ public final class SystemFontRenderer {
         if (fontToUse == null) {
             return null;
         }
-        FontMetrics fm = (fontToUse == awtFont || fallbackMetrics == null) ? scratchMetrics : fallbackMetrics;
+        boolean isPrimary = fontToUse == awtFont || fallbackMetrics == null;
+        FontMetrics fm = isPrimary ? scratchMetrics : fallbackMetrics;
+        float inkTop = isPrimary ? primaryInkTop : fallbackInkTop;
+        float inkBottom = isPrimary ? primaryInkBottom : fallbackInkBottom;
+        float opticalMid = isPrimary ? primaryOpticalMid : fallbackOpticalMid;
+
         String ch = new String(Character.toChars(cp));
         float advance = Math.max(1f, (float) fm.getStringBounds(ch, scratchG2).getWidth());
         if (Character.isWhitespace(cp)) {
@@ -378,7 +399,10 @@ public final class SystemFontRenderer {
 
         int drawMargin = GLYPH_PAD + 3;
         int cellW = Math.min(SCRATCH_SIZE, Math.max(6, (int) Math.ceil(advance) + drawMargin * 2));
-        int cellH = Math.min(SCRATCH_SIZE, Math.max(activeOversample * 4, fm.getHeight() + GLYPH_PAD * 2 + 2));
+        int ascentSafe = Math.max(fm.getAscent(), Math.round(inkTop));
+        int descentSafe = Math.max(fm.getDescent(), Math.round(inkBottom));
+        int cellH = Math.min(SCRATCH_SIZE, Math.max(activeOversample * 4,
+                Math.max(fm.getHeight(), ascentSafe + descentSafe + 2) + GLYPH_PAD * 2 + 2));
 
         if (packX + cellW + 1 >= ATLAS_SIZE) {
             packX = 1;
@@ -397,7 +421,7 @@ public final class SystemFontRenderer {
         configureHints(scratchG2);
         scratchG2.setFont(fontToUse);
         scratchG2.setColor(Color.WHITE);
-        int baseDrawY = GLYPH_PAD + fm.getAscent();
+        int baseDrawY = GLYPH_PAD + ascentSafe + 1;
         scratchG2.drawString(ch, drawMargin, baseDrawY);
 
         int u = packX;
@@ -414,14 +438,48 @@ public final class SystemFontRenderer {
         dirty = true;
 
         int logicalH = lineHeight(null);
-        int unifiedBaselinePhys = Math.round((logicalH * activeOversample - scratchMetrics.getHeight()) * 0.5f)
-                + scratchMetrics.getAscent();
+        float targetCenterPhys = (logicalH * activeOversample) * 0.5f + 0.25f * activeOversample;
+        int unifiedBaselinePhys = Math.round(targetCenterPhys - opticalMid);
         int physOffsetY = unifiedBaselinePhys - baseDrawY;
         int physOffsetX = -drawMargin;
 
         Glyph glyph = new Glyph(u, v, cellW, cellH, physOffsetX, physOffsetY, advance);
         GLYPHS.put(cp, glyph);
         return glyph;
+    }
+
+    private static float[] measureInkMetrics(java.awt.Font font, FontMetrics fm, String sample) {
+        int probeBaseY = SCRATCH_SIZE / 2;
+        scratchG2.setComposite(AlphaComposite.Clear);
+        scratchG2.fillRect(0, 0, SCRATCH_SIZE, SCRATCH_SIZE);
+        scratchG2.setComposite(AlphaComposite.SrcOver);
+        configureHints(scratchG2);
+        scratchG2.setFont(font);
+        scratchG2.setColor(Color.WHITE);
+        scratchG2.drawString(sample, 8, probeBaseY);
+
+        int minY = SCRATCH_SIZE;
+        int maxY = -1;
+        for (int py = 0; py < SCRATCH_SIZE; py++) {
+            for (int px = 0; px < SCRATCH_SIZE; px++) {
+                int a = (scratchImg.getRGB(px, py) >>> 24) & 0xFF;
+                if (a >= 48) {
+                    if (py < minY) {
+                        minY = py;
+                    }
+                    if (py > maxY) {
+                        maxY = py;
+                    }
+                }
+            }
+        }
+        if (maxY < minY) {
+            return new float[]{-fm.getAscent() * 0.36f, fm.getAscent() + 2f, fm.getDescent() + 2f};
+        }
+        float opticalMid = ((minY + maxY) * 0.5f) - probeBaseY;
+        float inkTop = Math.max(fm.getAscent(), probeBaseY - minY);
+        float inkBottom = Math.max(fm.getDescent(), maxY - probeBaseY);
+        return new float[]{opticalMid, inkTop, inkBottom};
     }
 
     public static int devAtlasResetCount() {
