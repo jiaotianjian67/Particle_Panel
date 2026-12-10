@@ -104,8 +104,7 @@ public final class ViewportController {
     }
 
     public boolean inViewport(double mx, double my) {
-        int[] r = this.screen.viewportRect();
-        return mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
+        return this.screen.isPointInViewport(mx, my);
     }
 
     public void updateFrame(Minecraft client, double mx, double my, int guiW, int guiH) {

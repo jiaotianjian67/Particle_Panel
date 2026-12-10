@@ -155,6 +155,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private final ViewportController viewport = WorkspaceState.viewport(this, new ShotViewportAdapter());
     private final UiThemeDialog themeDialog = new UiThemeDialog();
+    private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
     private PointTarget selectedPoint = PointTarget.BURST;
     private boolean soloPointMode;
     private boolean showAllTrajectories = true;
@@ -163,13 +164,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int presetGalleryMaxScroll;
     private int presetGalleryY;
     private int presetGalleryH;
-    private boolean collapseLeft;
-    private boolean collapseRight;
-    private boolean collapseBottom;
     private int topBarH = 15;
-    private int dockLeftW;
-    private int dockRightW;
-    private int dockBottomH;
 
     private Shot snapShot;
     private double snapOrigOffX;
@@ -211,6 +206,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public void onClose() {
+        WorkspaceState.dockLayout().mouseReleased(false);
+        UiAnimator.clear();
         EditorCamera.deactivate();
         super.onClose();
     }
@@ -227,16 +224,19 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public int[] viewportRect() {
-        int lw = (this.viewport.panelsHidden() || this.collapseLeft) ? 0 : this.dockLeftW;
-        int rw = (this.viewport.panelsHidden() || this.collapseRight) ? 0 : this.dockRightW;
-        int bh = (this.viewport.panelsHidden() || this.collapseBottom) ? 0 : this.dockBottomH;
-        return new int[]{lw, this.topBarH, Math.max(0, this.width - lw - rw), Math.max(0, this.height - this.topBarH - bh)};
+        return WorkspaceState.dockLayout().viewportRect();
+    }
+
+    @Override
+    public boolean isPointInViewport(double mx, double my) {
+        return !hasModalDialog() && WorkspaceState.dockLayout().isPointInViewport(mx, my);
     }
 
     @Override
     public boolean hasModalDialog() {
         return this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
-                || this.aiOpen || this.shortcutsOpen || this.presetGalleryOpen || this.themeDialog.isOpen();
+                || this.aiOpen || this.shortcutsOpen || this.presetGalleryOpen
+                || this.themeDialog.isOpen() || this.layoutDialog.isOpen();
     }
 
     @Override
@@ -254,6 +254,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         try {
+            UiAnimator.beginFrame();
             PresetPreviewAtlas.beginFrame();
             SystemFontRenderer.beginFrame();
             this.hots.clear();
@@ -297,6 +298,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             if (this.presetGalleryOpen) {
                 drawPresetGallery(graphics);
+            }
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
             if (this.themeDialog.isOpen()) {
                 this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
@@ -353,15 +357,17 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void drawMain(GuiGraphicsExtractor g) {
         UiThemeConfig cfg = Ui.theme();
-        double scale = cfg.scaleFactor();
+        DockLayoutManager dock = WorkspaceState.dockLayout();
         int tileGap = cfg.tileGapPx();
         int pad = 2;
         int topH = 15;
+        int footerH = 29;
         this.topBarH = topH;
         boolean hidden = this.viewport.panelsHidden();
-        this.dockLeftW = hidden || this.collapseLeft ? 0 : (int) Math.round(Math.min(162, Math.max(118, this.width * 0.16)) * scale);
-        this.dockRightW = hidden || this.collapseRight ? 0 : (int) Math.round(Math.min(178, Math.max(138, this.width * 0.18)) * scale);
-        this.dockBottomH = hidden || this.collapseBottom ? 0 : (int) Math.round(Math.min(88, Math.max(68, this.height * 0.21)) * scale);
+        dock.resolve(this.width, this.height, topH, footerH, tileGap, hidden);
+        if (!hasModalDialog()) {
+            dock.updateHover(this.mouseX, this.mouseY);
+        }
 
         // Sleek Axiom-style top menu bar with two parallel equal-tier workspace tabs
         g.fill(0, 0, this.width, topH, cfg.topBarBg());
@@ -369,17 +375,21 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
         int bx = 2;
         bx = topTab(g, bx, 2, "粒子系统", "ws:particle", false);
+        int tab2X = bx;
         bx = topTab(g, bx, 2, "烟花秀", "ws:firework", true);
+        int tab2W = bx - tab2X - 2;
+        Ui.slidingIndicator(g, "ind:wsTab", tab2X + 3, Math.max(8, tab2W - 6), topH - 2, 2, cfg.accent2());
         g.fill(bx, 2, bx + 1, topH - 2, cfg.border());
         bx += 4;
 
-        int nameW = Math.min(72, Math.max(42, this.width / 11));
+        int nameW = Math.min(64, Math.max(38, this.width / 12));
         boolean editingName = "NAME".equals(this.editKey);
         drawValueBox(g, bx, 2, nameW, 11, "NAME", editingName ? this.editBuffer : this.show.name, 0);
         hot("e:NAME", bx, 2, nameW, 11);
         bx += nameW + 4;
 
         bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
+        bx = topPill(g, bx, 2, "布局", "vp:layout", this.layoutDialog.isOpen());
         boolean altHeld = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
         bx = topPill(g, bx, 2, altHeld ? "单点(Alt)" : "整体", "vp:solo", altHeld);
         String ptLabel = this.selectedPoint == PointTarget.LAUNCH ? "点:射" : "点:爆";
@@ -388,10 +398,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         bx = topPill(g, bx, 2, "聚焦F", "vp:focus", false);
         bx = topPill(g, bx, 2, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
 
+        boolean colLib = dock.isCollapsed(UiLayoutConfig.DockId.LIBRARY);
+        boolean colTl = dock.isCollapsed(UiLayoutConfig.DockId.TIMELINE);
+        boolean colIns = dock.isCollapsed(UiLayoutConfig.DockId.INSPECTOR);
         int rightCtrlX = this.width - 70;
-        topPill(g, rightCtrlX, 2, this.collapseLeft ? "+左" : "左", "vp:cl", !this.collapseLeft);
-        topPill(g, rightCtrlX + 18, 2, this.collapseBottom ? "+下" : "下", "vp:cb", !this.collapseBottom);
-        topPill(g, rightCtrlX + 36, 2, this.collapseRight ? "+右" : "右", "vp:cr", !this.collapseRight);
+        topPill(g, rightCtrlX, 2, colLib ? "+左" : "左", "vp:cl", !colLib);
+        topPill(g, rightCtrlX + 18, 2, colTl ? "+下" : "下", "vp:cb", !colTl);
+        topPill(g, rightCtrlX + 36, 2, colIns ? "+右" : "右", "vp:cr", !colIns);
         topPill(g, rightCtrlX + 54, 2, "×", "act:close", false);
 
         String info;
@@ -414,31 +427,44 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - Ui.textWidth(this.font, fittedInfo), 4, infoColor);
         }
 
-        int sideH = Math.max(52, this.height - topH - this.dockBottomH - tileGap);
-        if (this.dockLeftW > 0) {
-            drawLibrary(g, tileGap, topH + tileGap, this.dockLeftW - tileGap, sideH - tileGap);
-        } else {
-            this.libraryPanelW = 0;
-            this.presetListH = 0;
+        // Draw docked panels first, then floating panels so floating frames stack cleanly above
+        UiLayoutConfig.LayoutSnapshot snap = UiLayoutConfig.get().active();
+        for (int pass = 0; pass < 2; pass++) {
+            boolean drawFloating = (pass == 1);
+            for (UiLayoutConfig.DockId id : UiLayoutConfig.DockId.values()) {
+                boolean isFloating = snap.get(id).zone == UiLayoutConfig.DockZone.FLOATING;
+                if (isFloating != drawFloating) {
+                    continue;
+                }
+                int[] r = dock.rect(id);
+                if (r[2] <= 0 || r[3] <= 0) {
+                    if (id == UiLayoutConfig.DockId.LIBRARY) {
+                        this.libraryPanelW = 0;
+                        this.presetListH = 0;
+                    } else if (id == UiLayoutConfig.DockId.INSPECTOR) {
+                        this.editorPanelW = 0;
+                        this.editorH = 0;
+                    } else {
+                        this.timelineW = 0;
+                        this.timelineH = 0;
+                    }
+                    continue;
+                }
+                g.enableScissor(r[0], r[1], r[0] + r[2], r[1] + r[3]);
+                switch (id) {
+                    case LIBRARY -> drawLibrary(g, r[0], r[1], r[2], r[3]);
+                    case INSPECTOR -> drawEditor(g, r[0], r[1], r[2], r[3]);
+                    case TIMELINE -> drawTimeline(g, r[0], r[1], r[2], r[3]);
+                }
+                g.disableScissor();
+            }
         }
-        if (this.dockRightW > 0) {
-            drawEditor(g, this.width - this.dockRightW, topH + tileGap, this.dockRightW - tileGap, sideH - tileGap);
-        } else {
-            this.editorPanelW = 0;
-            this.editorH = 0;
-        }
-        if (this.dockBottomH > 0) {
-            int by = this.height - this.dockBottomH;
-            int footerH = 29;
-            int tlH = Math.max(36, this.dockBottomH - footerH - tileGap);
-            drawTimeline(g, tileGap, by, this.width - tileGap * 2, tlH);
+        if (!hidden) {
             int fy = this.height - footerH;
             Ui.roundedFill(g, 0, fy, this.width, footerH, 0, cfg.topBarBg());
             g.fill(0, fy, this.width, fy + 1, cfg.border());
             drawFooter(g, pad, fy + 2, this.width - pad * 2);
-        } else {
-            this.timelineW = 0;
-            this.timelineH = 0;
+            dock.renderOverlay(g, this.font);
         }
     }
 
@@ -446,10 +472,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         UiThemeConfig cfg = Ui.theme();
         int w = Ui.textWidth(this.font, label) + 10;
         boolean hov = hover(x, y, w, 11);
-        int fill = active ? cfg.headerBg(true) : (hov ? cfg.btnFill(true, true) : 0x00000000);
-        int border = active ? cfg.accent() : (hov ? cfg.borderHover() : cfg.border());
+        float hovT = UiAnimator.hoverLevel("fwtab:" + id, hov);
+        int fill = active ? cfg.headerBg(true) : Ui.lerpColor(0x00000000, cfg.btnFill(true, true), hovT);
+        int border = active ? cfg.accent() : Ui.lerpColor(cfg.border(), cfg.borderHover(), hovT);
         Ui.roundedFrame(g, x, y, w, 11, cfg.controlRadius(11), fill, border);
-        Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : cfg.textDim());
+        Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : Ui.lerpColor(cfg.textDim(), 0xFFFFFFFF, hovT * 0.7));
         hot(id, x, y, w, 11);
         return x + w + 2;
     }
@@ -467,7 +494,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.libraryPanelX = x;
         this.libraryPanelW = w;
         Ui.dockPanel(g, x, y, w, h, true);
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true, true);
         int galW = 24;
         Ui.button(g, this.font, x + w - 2 - galW, y + 1, galW, 11, "图库",
                 hover(x + w - 2 - galW, y + 1, galW, 11), true, this.presetGalleryOpen);
@@ -504,15 +531,17 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
         int thumbW = 30;
         int thumbH = 18;
+        int rowR = cfg.microRadius(rowH);
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.presetScroll;
         for (int i = 0; i < this.filtered.size(); i++) {
             FireworkPreset preset = this.filtered.get(i);
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hov = visible && hover(x + 1, ry, w - 2, rowH - 1);
+            boolean hov = visible && hover(x + 1, ry, w - 6, rowH - 1);
             if (visible) {
-                if (hov) {
-                    g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, cfg.rowHoverFill());
+                float hovT = UiAnimator.hoverLevel("fwrow:" + i, hov);
+                if (hovT > 0.02f) {
+                    Ui.roundedFill(g, x + 2, ry, w - 7, rowH - 1, rowR, UiAnimator.withAlpha(cfg.rowHoverFill(), hovT));
                 }
                 int tx = x + 3;
                 int ty = ry + 2;
@@ -534,11 +563,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void drawPresetGallery(GuiGraphicsExtractor g) {
         UiThemeConfig cfg = Ui.theme();
+        float openT = UiAnimator.smooth("modal:fwgal", 1.0f, 20.0f, 0.0f);
         int w = Math.min(476, this.width - 14);
         int h = Math.min(276, this.height - 14);
         int x = (this.width - w) / 2;
-        int y = (this.height - h) / 2;
-        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), cfg.panelBgElevated(), cfg.accent());
+        int y = (this.height - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.panelBgElevated(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
         Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "烟花预设图库 · 按住预览图可 3D 拖拽旋转（双击复位）", true);
 
         // Category filter tabs across the top
@@ -547,17 +578,24 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int tx = x + 6;
         int closeBtnW = 36;
         int maxCatRight = x + w - closeBtnW - 10;
+        int activeCatX = tx;
+        int activeCatW = 24;
         for (int i = 0; i <= cats.length; i++) {
             String label = i == 0 ? "全部" : cats[i - 1];
             int tw = Math.max(24, Ui.textWidth(this.font, label) + 8);
             if (tx + tw > maxCatRight) {
                 break;
             }
+            if (this.categoryIndex == i) {
+                activeCatX = tx;
+                activeCatW = tw;
+            }
             Ui.button(g, this.font, tx, ty, tw, 12, label,
                     hover(tx, ty, tw, 12), true, this.categoryIndex == i);
             hot("fwgal:cat:" + i, tx, ty, tw, 12);
             tx += tw + 3;
         }
+        Ui.slidingIndicator(g, "ind:fwgalCat", activeCatX + 3, Math.max(8, activeCatW - 6), ty + 11, 2, cfg.accent2());
         Ui.button(g, this.font, x + w - 6 - closeBtnW, ty, closeBtnW, 12, "关闭",
                 hover(x + w - 6 - closeBtnW, ty, closeBtnW, 12), true);
         hot("fwgal:close", x + w - 6 - closeBtnW, ty, closeBtnW, 12);
@@ -593,6 +631,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.presetGalleryScroll = this.presetGalleryMaxScroll;
         }
 
+        int cardR = cfg.cardRadius();
         InteractivePresetPreview.beginGalleryRender();
         g.enableScissor(x + 4, gridY, x + w - 4, gridY + gridH);
         for (int i = 0; i < this.filtered.size(); i++) {
@@ -605,8 +644,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 continue;
             }
             boolean hov = hover(cx, cy, cardW, cardH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
-            Ui.roundedFrame(g, cx, cy, cardW, cardH, cfg.innerRadius(cfg.panelRadius()),
-                    hov ? cfg.panelBgElevated() : cfg.panelBg(), hov ? cfg.accent() : cfg.border());
+            float hovT = UiAnimator.hoverLevel("fwgcard:" + i, hov);
+            Ui.roundedFrame(g, cx, cy, cardW, cardH, cardR,
+                    Ui.lerpColor(cfg.panelBg(), cfg.panelBgElevated(), hovT),
+                    Ui.lerpColor(cfg.border(), cfg.accent(), hovT));
             int imgW = cardW - 8;
             int imgH = 56;
             boolean imgHov = hover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
@@ -631,7 +672,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.editorPanelW = w;
         Ui.dockPanel(g, x, y, w, h, false);
         Shot shot = selectedShot();
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, shot == null ? "镜头参数" : "参数 · " + shot.preset().zh, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, shot == null ? "镜头参数" : "参数 · " + shot.preset().zh, true, true);
         int listY = y + 14;
         int listH = h - 15;
         this.editorY = listY;
@@ -781,23 +822,27 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.timelineW = w;
         this.timelineH = h;
         Ui.dockPanel(g, x, y, w, h, false);
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "时间线", false);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "时间线", false, true);
+        int zoomX = Math.max(x + 44, x + w - 62);
         int dupX = x + 46;
-        Ui.button(g, this.font, dupX, y + 1, 24, 11, "复制", hover(dupX, y + 1, 24, 11), selectedShot() != null);
-        Ui.button(g, this.font, dupX + 26, y + 1, 24, 11, "删除", hover(dupX + 26, y + 1, 24, 11), selectedShot() != null);
-        if (selectedShot() != null) {
-            hot("shot:dup", dupX, y + 1, 24, 11);
-            hot("shot:del", dupX + 26, y + 1, 24, 11);
+        if (dupX + 52 <= zoomX - 2) {
+            Ui.button(g, this.font, dupX, y + 1, 24, 11, "复制", hover(dupX, y + 1, 24, 11), selectedShot() != null);
+            Ui.button(g, this.font, dupX + 26, y + 1, 24, 11, "删除", hover(dupX + 26, y + 1, 24, 11), selectedShot() != null);
+            if (selectedShot() != null) {
+                hot("shot:dup", dupX, y + 1, 24, 11);
+                hot("shot:del", dupX + 26, y + 1, 24, 11);
+            }
         }
         int stashX = dupX + 54;
-        Ui.button(g, this.font, stashX, y + 1, 28, 11, "预览", hover(stashX, y + 1, 28, 11), true);
-        Ui.button(g, this.font, stashX + 30, y + 1, 28, 11, "暂存", hover(stashX + 30, y + 1, 28, 11), true);
-        Ui.button(g, this.font, stashX + 60, y + 1, 28, 11, "恢复", hover(stashX + 60, y + 1, 28, 11),
-                ShowStore.loadStash() != null);
-        hot("act:previewshow", stashX, y + 1, 28, 11);
-        hot("act:stash", stashX + 30, y + 1, 28, 11);
-        hot("act:stashload", stashX + 60, y + 1, 28, 11);
-        int zoomX = x + w - 62;
+        if (stashX + 90 <= zoomX - 2) {
+            Ui.button(g, this.font, stashX, y + 1, 28, 11, "预览", hover(stashX, y + 1, 28, 11), true);
+            Ui.button(g, this.font, stashX + 30, y + 1, 28, 11, "暂存", hover(stashX + 30, y + 1, 28, 11), true);
+            Ui.button(g, this.font, stashX + 60, y + 1, 28, 11, "恢复", hover(stashX + 60, y + 1, 28, 11),
+                    ShowStore.loadStash() != null);
+            hot("act:previewshow", stashX, y + 1, 28, 11);
+            hot("act:stash", stashX + 30, y + 1, 28, 11);
+            hot("act:stashload", stashX + 60, y + 1, 28, 11);
+        }
         Ui.button(g, this.font, zoomX, y + 1, 12, 11, "-", hover(zoomX, y + 1, 12, 11), true);
         Ui.button(g, this.font, zoomX + 46, y + 1, 12, 11, "+", hover(zoomX + 46, y + 1, 12, 11), true);
         hot("tl:zoomout", zoomX, y + 1, 12, 11);
@@ -827,7 +872,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.timelineTrackY = trackY;
         this.timelineTrackW = trackW;
         this.timelineScale = trackW / (double) Math.max(1, span);
-        g.fill(trackX, trackY, trackX + trackW, trackY + trackH, cfg.inputBg(false));
+        Ui.roundedFill(g, trackX, trackY, trackW, trackH, cfg.microRadius(trackH), cfg.inputBg(false));
         g.enableScissor(trackX, trackY, trackX + trackW, trackY + trackH);
 
         int step = 20;
@@ -856,6 +901,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int laneH = Math.max(4, lanesH / Math.max(1, laneCount));
         this.timelineLaneHeight = laneH;
         int clipH = Math.max(4, laneH - 2);
+        int clipR = cfg.microRadius(clipH);
         for (int i = 0; i < this.show.shots.size(); i++) {
             Shot shot = this.show.shots.get(i);
             FireworkPreset preset = shot.preset();
@@ -866,9 +912,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             int clipY = lanesTop + lane * laneH;
             boolean selected = i == this.selectedShot;
             int fill = 0xFF000000 | darken(color, 0.42);
-            Ui.frame(g, cx, clipY, cw, clipH, fill, selected ? 0xFFFFFFFF : 0xFF3A4560);
-            if (selected) {
-                g.fill(cx, clipY, cx + cw, clipY + 1, Ui.ACCENT2);
+            Ui.roundedFrame(g, cx, clipY, cw, clipH, clipR, fill, selected ? 0xFFFFFFFF : 0xFF3A4560);
+            if (selected && cw > 4) {
+                g.fill(cx + Math.min(1, clipR), clipY, cx + cw - Math.min(1, clipR), clipY + 1, Ui.ACCENT2);
             }
             if (cw > 40 && clipH >= 9) {
                 String label = "时长 " + Ui.fmt(shot.effectiveDuration() / 20.0, 1) + "s " + preset.zh;
@@ -886,10 +932,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.timelineScrollRect[3] = 4;
         if (end > span) {
             int barY = y + h - 6;
-            g.fill(trackX, barY, trackX + trackW, barY + 4, 0x66000000);
+            int sr = Math.min(1, cfg.microRadius(4));
+            Ui.roundedFill(g, trackX, barY, trackW, 4, sr, 0x66000000);
             int thumbW = Math.max(14, (int) ((long) trackW * span / end));
             int barX = trackX + (int) ((long) (trackW - thumbW) * this.timelineOffset / Math.max(1, end - span));
-            g.fill(barX, barY, barX + thumbW, barY + 4, 0xFF8FA6C8);
+            Ui.roundedFill(g, barX, barY, thumbW, 4, sr, 0xFF8FA6C8);
         }
     }
 
@@ -972,8 +1019,15 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int actionButton(GuiGraphicsExtractor g, int x, int y, int w, String label, String id, int color) {
         UiThemeConfig cfg = Ui.theme();
         boolean hov = hover(x, y, w, 12);
-        Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), cfg.btnFill(hov, true), hov ? cfg.accent() : cfg.border());
-        Ui.text(g, this.font, label, x + (w - Ui.textWidth(this.font, label)) / 2, y + 2, color);
+        float hovT = UiAnimator.hoverLevel("fwact:" + id, hov);
+        float pulseT = UiAnimator.clickPulseAt(x, y, w, 12);
+        int fill = Ui.lerpColor(cfg.btnFill(false, true), cfg.btnFill(true, true), hovT);
+        if (pulseT > 0.01f) {
+            fill = Ui.lerpColor(fill, cfg.accent2(), pulseT * 0.35);
+        }
+        int border = Ui.lerpColor(cfg.border(), cfg.accent(), Math.max(hovT, pulseT));
+        Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), fill, border);
+        Ui.text(g, this.font, label, x + (w - Ui.textWidth(this.font, label)) / 2, y + 2, Ui.lerpColor(color, 0xFFFFFFFF, hovT * 0.35));
         hot(id, x, y, w, 12);
         return x + w + 3;
     }
@@ -1040,15 +1094,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawScrollBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int scroll, int maxScroll, int total) {
-        g.fill(x, y, x + w, y + h, 0x66000000);
+        int sr = Math.min(2, Ui.theme().microRadius(w));
+        Ui.roundedFill(g, x, y, w, h, sr, 0x66000000);
         if (maxScroll <= 0 || total <= 0 || h <= 0) {
             return;
         }
         int barH = Math.max(10, (int) ((long) h * h / total));
         int barY = y + (int) ((long) (h - barH) * scroll / maxScroll);
-        g.fill(x, barY, x + w, barY + barH, 0xFF8FA6C8);
-        g.fill(x, barY, x + w, barY + 1, 0xFFFFFFFF);
-        g.fill(x, barY + barH - 1, x + w, barY + barH, 0xFF51627E);
+        Ui.roundedFill(g, x, barY, w, barH, sr, 0xFF8FA6C8);
     }
 
     private static boolean inRect(int[] rect, double mx, double my) {
@@ -1100,7 +1153,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             boolean hov = visible && hover(x + 2, ry, w - 4, rowH - 1);
             if (visible) {
                 if (hov) {
-                    g.fill(x + 2, ry, x + w - 2, ry + rowH - 1, 0x553F6E8E);
+                    Ui.roundedFill(g, x + 2, ry, w - 4, rowH - 1, Ui.theme().microRadius(rowH), 0x553F6E8E);
                 }
                 Ui.text(g, this.font, Ui.fit(this.font, name, w - 10), x + 6, ry + 2, hov ? 0xFFFFFFFF : Ui.TEXT);
                 hot("dlg:load:" + i, x + 2, ry, w - 4, rowH - 1);
@@ -1573,7 +1626,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private boolean inEditor() {
-        return this.mouseY >= this.editorY && this.mouseY < this.editorY + this.editorH;
+        return this.mouseX >= this.editorPanelX && this.mouseX < this.editorPanelX + this.editorPanelW
+                && this.mouseY >= this.editorY && this.mouseY < this.editorY + this.editorH;
     }
 
     // ------------------------------------------------------------------
@@ -1584,6 +1638,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x();
         double my = event.y();
+        if (event.button() == 0) {
+            UiAnimator.notifyClick((int) mx, (int) my);
+        }
         Minecraft client = Minecraft.getInstance();
         if (this.themeDialog.isOpen()) {
             if (this.themeDialog.mouseClicked(mx, my, event.button())) {
@@ -1601,6 +1658,25 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     action(hot.id);
                     return true;
                 }
+            }
+            return true;
+        }
+        if (this.layoutDialog.isOpen()) {
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("layout:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            if (!this.layoutDialog.isPointInside(mx, my)) {
+                this.layoutDialog.close();
             }
             return true;
         }
@@ -1704,6 +1780,15 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             return true;
         }
+        if (!hasModalDialog() && event.button() == 0) {
+            boolean headerBtnHit = hitsHeaderAction(mx, my);
+            if (WorkspaceState.dockLayout().mouseClicked(mx, my, event.button(), headerBtnHit)) {
+                if (this.editKey != null) {
+                    commitEdit();
+                }
+                return true;
+            }
+        }
         if (!this.loadOpen && this.viewport.mouseClicked(client, event, this.width, this.height)) {
             if (this.editKey != null) {
                 commitEdit();
@@ -1806,9 +1891,30 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         return -1;
     }
 
+    private boolean hitsHeaderAction(double mx, double my) {
+        if (my < this.topBarH) {
+            return false;
+        }
+        for (int i = this.hots.size() - 1; i >= 0; i--) {
+            Hot h = this.hots.get(i);
+            if (h.y >= this.topBarH && h.h <= 12
+                    && (h.id.equals("fwgal:open") || h.id.startsWith("shot:") || h.id.startsWith("tl:")
+                    || h.id.equals("act:previewshow") || h.id.equals("act:stash") || h.id.equals("act:stashload"))) {
+                if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
+        if (WorkspaceState.dockLayout().mouseDragged(event.x(), event.y(),
+                ViewportController.isCtrlDown(Minecraft.getInstance()))) {
             return true;
         }
         if (this.presetGalleryOpen && InteractivePresetPreview.mouseDragged(event.x(), event.y())) {
@@ -1837,6 +1943,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         this.themeDialog.mouseReleased();
+        WorkspaceState.dockLayout().mouseReleased(ViewportController.isCtrlDown(Minecraft.getInstance()));
         InteractivePresetPreview.mouseReleased();
         if (this.viewport.mouseReleased(event)) {
             return true;
@@ -1875,7 +1982,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.presetGalleryScroll = clamp(this.presetGalleryScroll - delta, 0, this.presetGalleryMaxScroll);
             return true;
         }
-        if (this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen) {
+        if (this.layoutDialog.isOpen() || this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen) {
             return true;
         }
         boolean inLibrary = mx >= this.libraryPanelX && mx <= this.libraryPanelX + this.libraryPanelW
@@ -1890,7 +1997,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.editorScroll = clamp(this.editorScroll - delta, 0, this.editorMaxScroll);
             return true;
         }
-        if (this.dockBottomH > 0 && my >= this.timelineY && my < this.timelineY + this.timelineH) {
+        if (this.timelineW > 0 && mx >= this.timelineX && mx < this.timelineX + this.timelineW
+                && my >= this.timelineY && my < this.timelineY + this.timelineH) {
             int end = timelineEnd();
             int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
             this.timelineOffset = clamp(this.timelineOffset + (int) (delta * 4.0), 0, Math.max(0, end - span));
@@ -1972,9 +2080,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.isEditingHex() && this.themeDialog.keyPressed(event)) {
             return true;
         }
-        if (!this.viewport.isInteracting() && ParticlePanelClient.matchesOpenKey(event)) {
+        if (!this.viewport.isInteracting() && !WorkspaceState.dockLayout().isInteracting()
+                && ParticlePanelClient.matchesOpenKey(event)) {
             if (this.themeDialog.isOpen()) {
                 this.themeDialog.close();
+            }
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.close();
             }
             if (this.pickerOpen) {
                 cancelPicker();
@@ -1994,7 +2106,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (!this.shortcutsOpen && !this.pickerOpen && !this.loadOpen && !this.exportOpen
-                && !this.exportChoiceOpen && !this.aiOpen && !this.presetGalleryOpen) {
+                && !this.exportChoiceOpen && !this.aiOpen && !this.presetGalleryOpen && !this.layoutDialog.isOpen()) {
             ShortcutConfig shortcuts = ShortcutConfig.get();
             if (shortcuts.matches("delete", key, event.modifiers())) {
                 deleteSelectedShot();
@@ -2042,6 +2154,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (event.isEscape()) {
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.close();
+                return true;
+            }
             if (this.presetGalleryOpen) {
                 this.presetGalleryOpen = false;
                 InteractivePresetPreview.resetDrag();
@@ -2119,10 +2235,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.handleAction(id)) {
             return;
         }
+        if (this.layoutDialog.action(id)) {
+            return;
+        }
         if (id.startsWith("fwgal:")) {
             String sub = id.substring(6);
             if ("open".equals(sub) || sub.startsWith("preview:")) {
                 this.presetGalleryOpen = "open".equals(sub) ? !this.presetGalleryOpen : true;
+                if (this.presetGalleryOpen) {
+                    UiAnimator.reset("modal:fwgal");
+                }
                 if (sub.startsWith("preview:")) {
                     int idx = parseInt(sub.substring(8), 0);
                     int cols = Math.max(2, Math.min(3, (Math.min(476, this.width - 14) - 16) / 138));
@@ -2187,7 +2309,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     if (this.themeDialog.isOpen()) {
                         this.themeDialog.close();
                     } else {
+                        this.layoutDialog.close();
                         this.themeDialog.open();
+                    }
+                }
+                case "layout" -> {
+                    if (this.layoutDialog.isOpen()) {
+                        this.layoutDialog.close();
+                    } else {
+                        this.themeDialog.close();
+                        this.layoutDialog.open();
                     }
                 }
                 case "solo" -> this.soloPointMode = !this.soloPointMode;
@@ -2195,9 +2326,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 case "traj" -> this.showAllTrajectories = !this.showAllTrajectories;
                 case "focus" -> EditorCamera.focusOn(new ShotViewportAdapter().focusTarget());
                 case "tab" -> this.viewport.togglePanelsHidden();
-                case "cl" -> this.collapseLeft = !this.collapseLeft;
-                case "cb" -> this.collapseBottom = !this.collapseBottom;
-                case "cr" -> this.collapseRight = !this.collapseRight;
+                case "cl" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.LIBRARY);
+                case "cb" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.TIMELINE);
+                case "cr" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.INSPECTOR);
                 default -> {
                 }
             }

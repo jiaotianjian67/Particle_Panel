@@ -366,17 +366,45 @@ public final class UiThemeConfig {
         return current().cornerRadius;
     }
 
-    public int controlRadius(int h) {
-        StyleSettings s = current();
-        int maxR = Math.max(0, h / 2);
-        if (this.activePreset == UiThemePreset.GOOGLE && s.googlePillButtons && s.cornerRadius > 0) {
-            return Math.min(maxR, Math.max(s.cornerRadius, maxR));
-        }
-        return Math.min(s.cornerRadius, maxR);
+    /** Radius of a 1px-inset dock/dialog title bar flush to the top of its parent panel. */
+    public int topHeaderRadius() {
+        int r = panelRadius();
+        return r <= 0 ? 0 : Math.max(1, r - 1);
     }
 
     public int innerRadius(int outerR) {
-        return Math.max(0, outerR - 1);
+        return innerRadius(outerR, 1);
+    }
+
+    /** Concentric inner radius for a child element inset by {@code pad} pixels. */
+    public int innerRadius(int outerR, int pad) {
+        return outerR <= 0 ? 0 : Math.max(1, outerR - Math.max(0, pad));
+    }
+
+    /** Radius for nested sub-cards inside a dock panel (gallery cards, layer chips). */
+    public int cardRadius() {
+        return innerRadius(panelRadius(), 2);
+    }
+
+    public int controlRadius(int h) {
+        StyleSettings s = current();
+        if (s.cornerRadius <= 0) {
+            return 0;
+        }
+        int maxR = Math.max(1, (h - 2) / 2);
+        if (this.activePreset == UiThemePreset.GOOGLE && s.googlePillButtons) {
+            return Math.min(Math.max(1, h / 2), 12);
+        }
+        return Math.max(1, Math.min(Math.max(1, s.cornerRadius - 2), maxR));
+    }
+
+    /** Radius for micro controls (checkboxes, swatches, row highlights, timeline clips). */
+    public int microRadius(int h) {
+        int r = panelRadius();
+        if (r <= 0) {
+            return 0;
+        }
+        return Math.max(1, Math.min(Math.max(1, r - 3), Math.max(1, h / 3)));
     }
 
     public int buttonRadius(int h) {

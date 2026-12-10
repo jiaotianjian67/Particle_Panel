@@ -10,6 +10,12 @@ public interface ViewportScreen {
     /** Screen-space bounds {@code {x, y, w, h}} of the open center 3D viewport. */
     int[] viewportRect();
 
+    /** True if screen point {@code (mx, my)} is inside the unobstructed 3D viewport area. */
+    default boolean isPointInViewport(double mx, double my) {
+        int[] r = viewportRect();
+        return mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
+    }
+
     /** Whether a modal dialog is currently blocking viewport interactions. */
     boolean hasModalDialog();
 

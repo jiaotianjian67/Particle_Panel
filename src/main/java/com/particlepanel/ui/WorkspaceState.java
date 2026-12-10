@@ -27,8 +27,16 @@ public final class WorkspaceState {
     private static Scene particleScene;
     private static Show fireworkShow;
     private static ViewportController sharedViewport;
+    private static DockLayoutManager sharedLayout;
 
     private WorkspaceState() {
+    }
+
+    public static DockLayoutManager dockLayout() {
+        if (sharedLayout == null) {
+            sharedLayout = new DockLayoutManager();
+        }
+        return sharedLayout;
     }
 
     public static ViewportController viewport(ViewportScreen screen, ViewportController.TargetAdapter adapter) {
