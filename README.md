@@ -269,6 +269,12 @@ src/main/java/com/particlepanel/
 - **依赖框架**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
 - **开源协议**：本项目以 **[GNU GPL-3.0](LICENSE)** 协议开源，与前置模组 `AnotherColorBlock` 的 GPL-3.0 协议完全兼容；本项目与 `noone89`、原 CC0 作品作者及 Mojang Studios 均无任何隶属、赞助或认可关系。
 
+### 🤝 贡献者 / Contributors
+
+- **[jiaotianjian67](https://github.com/jiaotianjian67)** — 项目发起人与维护者 / Project Creator & Maintainer
+- **GPT (OpenAI)** — AI 协作贡献者（早期架构、烟花系统与核心逻辑协作开发）
+- **Antigravity (Google DeepMind)** — AI 协作贡献者（1.7.x 视觉与 UI/动效重制、工程测试与发布协作）
+
 ---
 
 <a id="star-history"></a>

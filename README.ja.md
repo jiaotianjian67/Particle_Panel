@@ -270,6 +270,12 @@ src/main/java/com/particlepanel/
 - **フレームワーク**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
 - **ライセンス**：本MODは **[GNU GPL-3.0](LICENSE)** の下で公開されており、`AnotherColorBlock` の GPL-3.0 ライセンスと完全に互換性があります。`noone89`、原 CC0 版作者、および Mojang Studios とは一切関係ありません。
 
+### 🤝 コントリビューター / Contributors
+
+- **[jiaotianjian67](https://github.com/jiaotianjian67)** — プロジェクト発案・メンテナー
+- **GPT (OpenAI)** — AI コントリビューター（初期アーキテクチャ・花火システム・コア実装協力）
+- **Antigravity (Google DeepMind)** — AI コントリビューター（1.7.x ビジュアル／UI・モーション刷新、検証およびリリース協力）
+
 ---
 
 <a id="star-history"></a>
