@@ -1,7 +1,7 @@
-# ParticlePanel 2.0.0-beta.1 设计文档 — Axiom 停靠式 3D 视口工作区
+# ParticlePanel 1.7.0-beta.1 设计文档 — Axiom 停靠式 3D 视口工作区
 
-- **分支**：`beta/2.0`
-- **目标版本**：`2.0.0-beta.1+26.1.2`（Minecraft 26.1.2 / Fabric Loader >=0.17.0 / AnotherColorBlock）
+- **分支**：`beta/1.7`
+- **目标版本**：`1.7.0-beta.1+26.1.2`（Minecraft 26.1.2 / Fabric Loader >=0.17.0 / AnotherColorBlock）
 - **状态**：已确认设计
 
 ---
