@@ -1184,8 +1184,8 @@ public final class DevAutoTest {
                     shot(client, "viewport_parabola.png");
                     if (client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
                         fw.devClick("act:stop");
+                        fw.devClick("ws:particle");
                     }
-                    client.setScreen(new com.particlepanel.ui.PanelScreen());
                     phase = 3;
                     ticks = 0;
                 }
@@ -1193,30 +1193,51 @@ public final class DevAutoTest {
             case 3 -> {
                 if (ticks > 20 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
                     boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
+                    boolean hideGuiWhileOpen = client.options.hideGui;
                     int[] vp = ps.viewportRect();
                     double panelEyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
                     boolean layerMoved = ps.devViewportGizmoDrag(2.34, 1.12, -0.78, false, true);
-                    log("viewport panel camActive=" + camActive + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", panelEyeDist)
+
+                    log("viewport panel camActive=" + camActive + " hideGui=" + hideGuiWhileOpen
+                            + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", panelEyeDist)
                             + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
-                    if (!camActive || panelEyeDist < 3.0 || !layerMoved) {
-                        log("viewport FAIL: panel camera check failed");
+                    if (!camActive || !hideGuiWhileOpen || panelEyeDist < 3.0 || !layerMoved) {
+                        log("viewport FAIL: panel camera or hideGui check failed");
                         done = true;
                         return;
                     }
                     shot(client, "viewport_panel.png");
-                    ps.onClose();
+                    boolean themeOpened = ps.devClick("vp:theme");
+                    log("viewport themeOpened=" + themeOpened);
+                    phase = 31;
+                    ticks = 0;
+                }
+            }
+            case 31 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme.png");
+                    boolean vsOk = ps.devClick("theme:preset:VS");
+                    boolean vscOk = ps.devClick("theme:preset:VSCODE");
+                    boolean gOk = ps.devClick("theme:preset:GOOGLE");
+                    boolean winOk = ps.devClick("theme:preset:WINDOWS_TILE");
+                    boolean axOk = ps.devClick("theme:preset:AXIOM");
+                    boolean clsOk = ps.devClick("theme:close");
+                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk + " tile=" + winOk + " axiom=" + axOk + " close=" + clsOk);
+                    ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;
                     ticks = 0;
                 }
             }
             case 4 -> {
-                if (ticks > 5) {
+                if (ticks > 6) {
                     boolean camOff = !com.particlepanel.viewport.EditorCamera.isActive();
-                    log("viewport close camOff=" + camOff);
-                    if (camOff) {
+                    boolean hideGuiRestored = !client.options.hideGui;
+                    boolean closed = client.screen == null;
+                    log("viewport close closed=" + closed + " camOff=" + camOff + " hideGuiRestored=" + hideGuiRestored);
+                    if (closed && camOff && hideGuiRestored) {
                         log("viewport test PASSED");
                     } else {
-                        log("viewport FAIL: camera stayed active after close");
+                        log("viewport FAIL: close toggle or hideGui restoration failed");
                     }
                     done = true;
                 }

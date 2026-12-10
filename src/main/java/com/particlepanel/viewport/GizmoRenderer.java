@@ -16,10 +16,16 @@ import net.minecraft.world.phys.Vec3;
  * whenever an Axiom-style {@link ViewportScreen} is active.
  */
 public final class GizmoRenderer {
-    private static final int COL_X = 0xFFFF3B30;
-    private static final int COL_Y = 0xFF34C759;
-    private static final int COL_Z = 0xFF288CFF;
-    private static final int COL_HOVER = 0xFFFFEE44;
+    // Refined Axiom / Blender matte desaturated palette
+    private static final int COL_X = 0xFFC85C5C;
+    private static final int COL_Y = 0xFF63AD6E;
+    private static final int COL_Z = 0xFF5A86C2;
+    private static final int COL_X_HOVER = 0xFFE68A8A;
+    private static final int COL_Y_HOVER = 0xFF8CD195;
+    private static final int COL_Z_HOVER = 0xFF83ADE6;
+    private static final int COL_HOVER_PLANE = 0xFFCBD9ED;
+    private static final int COL_PIVOT = 0xCCCFD8E6;
+    private static final int COL_PIVOT_HOVER = 0xFFEAF0FA;
 
     private static boolean registered;
 
@@ -48,56 +54,56 @@ public final class GizmoRenderer {
         }
         GizmoHandle highlight = active != GizmoHandle.NONE ? active : hovered;
 
-        // Guide line when locked to a single axis during drag
+        // Subtle guide line when locked to a single axis during drag
         if (active == GizmoHandle.AXIS_X) {
-            Gizmos.line(anchor.add(-64, 0, 0), anchor.add(64, 0, 0), 0xAAFF4433, 2.0f).setAlwaysOnTop();
+            Gizmos.line(anchor.add(-64, 0, 0), anchor.add(64, 0, 0), 0x66C85C5C, 1.2f).setAlwaysOnTop();
         } else if (active == GizmoHandle.AXIS_Y) {
-            Gizmos.line(anchor.add(0, -64, 0), anchor.add(0, 64, 0), 0xAA44FF66, 2.0f).setAlwaysOnTop();
+            Gizmos.line(anchor.add(0, -64, 0), anchor.add(0, 64, 0), 0x6663AD6E, 1.2f).setAlwaysOnTop();
         } else if (active == GizmoHandle.AXIS_Z) {
-            Gizmos.line(anchor.add(0, 0, -64), anchor.add(0, 0, 64), 0xAA3399FF, 2.0f).setAlwaysOnTop();
+            Gizmos.line(anchor.add(0, 0, -64), anchor.add(0, 0, 64), 0x665A86C2, 1.2f).setAlwaysOnTop();
         }
 
-        // Three axis arrows
-        int cx = highlight == GizmoHandle.AXIS_X ? COL_HOVER : COL_X;
-        int cy = highlight == GizmoHandle.AXIS_Y ? COL_HOVER : COL_Y;
-        int cz = highlight == GizmoHandle.AXIS_Z ? COL_HOVER : COL_Z;
-        Gizmos.arrow(anchor, anchor.add(scale, 0, 0), cx, highlight == GizmoHandle.AXIS_X ? 5.0f : 3.5f).setAlwaysOnTop();
-        Gizmos.arrow(anchor, anchor.add(0, scale, 0), cy, highlight == GizmoHandle.AXIS_Y ? 5.0f : 3.5f).setAlwaysOnTop();
-        Gizmos.arrow(anchor, anchor.add(0, 0, scale), cz, highlight == GizmoHandle.AXIS_Z ? 5.0f : 3.5f).setAlwaysOnTop();
+        // Slender axis arrows
+        int cx = highlight == GizmoHandle.AXIS_X ? COL_X_HOVER : COL_X;
+        int cy = highlight == GizmoHandle.AXIS_Y ? COL_Y_HOVER : COL_Y;
+        int cz = highlight == GizmoHandle.AXIS_Z ? COL_Z_HOVER : COL_Z;
+        Gizmos.arrow(anchor, anchor.add(scale, 0, 0), cx, highlight == GizmoHandle.AXIS_X ? 3.2f : 2.2f).setAlwaysOnTop();
+        Gizmos.arrow(anchor, anchor.add(0, scale, 0), cy, highlight == GizmoHandle.AXIS_Y ? 3.2f : 2.2f).setAlwaysOnTop();
+        Gizmos.arrow(anchor, anchor.add(0, 0, scale), cz, highlight == GizmoHandle.AXIS_Z ? 3.2f : 2.2f).setAlwaysOnTop();
 
         // Axis labels
-        Gizmos.billboardText("X", anchor.add(scale * 1.12, 0, 0), TextGizmo.Style.forColorAndCentered(cx)).setAlwaysOnTop();
-        Gizmos.billboardText("Y", anchor.add(0, scale * 1.12, 0), TextGizmo.Style.forColorAndCentered(cy)).setAlwaysOnTop();
-        Gizmos.billboardText("Z", anchor.add(0, 0, scale * 1.12), TextGizmo.Style.forColorAndCentered(cz)).setAlwaysOnTop();
+        Gizmos.billboardText("X", anchor.add(scale * 1.10, 0, 0), TextGizmo.Style.forColorAndCentered(cx)).setAlwaysOnTop();
+        Gizmos.billboardText("Y", anchor.add(0, scale * 1.10, 0), TextGizmo.Style.forColorAndCentered(cy)).setAlwaysOnTop();
+        Gizmos.billboardText("Z", anchor.add(0, 0, scale * 1.10), TextGizmo.Style.forColorAndCentered(cz)).setAlwaysOnTop();
 
-        // Plane quads (XY, XZ, YZ)
-        double p0 = scale * 0.24;
-        double p1 = scale * 0.56;
+        // Subtle plane quads (XY, XZ, YZ)
+        double p0 = scale * 0.22;
+        double p1 = scale * 0.46;
         drawPlaneHandle(anchor.add(p0, p0, 0), anchor.add(p1, p0, 0), anchor.add(p1, p1, 0), anchor.add(p0, p1, 0),
-                highlight == GizmoHandle.PLANE_XY ? COL_HOVER : COL_Z,
-                highlight == GizmoHandle.PLANE_XY ? 0x66FFEE44 : 0x38288CFF);
+                highlight == GizmoHandle.PLANE_XY ? COL_Z_HOVER : (0x99 << 24) | (COL_Z & 0xFFFFFF),
+                highlight == GizmoHandle.PLANE_XY ? 0x4A83ADE6 : 0x245A86C2);
         drawPlaneHandle(anchor.add(p0, 0, p0), anchor.add(p1, 0, p0), anchor.add(p1, 0, p1), anchor.add(p0, 0, p1),
-                highlight == GizmoHandle.PLANE_XZ ? COL_HOVER : COL_Y,
-                highlight == GizmoHandle.PLANE_XZ ? 0x66FFEE44 : 0x3834C759);
+                highlight == GizmoHandle.PLANE_XZ ? COL_Y_HOVER : (0x99 << 24) | (COL_Y & 0xFFFFFF),
+                highlight == GizmoHandle.PLANE_XZ ? 0x4A8CD195 : 0x2463AD6E);
         drawPlaneHandle(anchor.add(0, p0, p0), anchor.add(0, p0, p1), anchor.add(0, p1, p1), anchor.add(0, p1, p0),
-                highlight == GizmoHandle.PLANE_YZ ? COL_HOVER : COL_X,
-                highlight == GizmoHandle.PLANE_YZ ? 0x66FFEE44 : 0x38FF3B30);
+                highlight == GizmoHandle.PLANE_YZ ? COL_X_HOVER : (0x99 << 24) | (COL_X & 0xFFFFFF),
+                highlight == GizmoHandle.PLANE_YZ ? 0x4AE68A8A : 0x24C85C5C);
 
-        // Center free-plane handle cube
-        double cs = scale * 0.11;
-        int centerStroke = highlight == GizmoHandle.CENTER ? COL_HOVER : 0xFFFFFFFF;
-        int centerFill = highlight == GizmoHandle.CENTER ? 0xAAFFEE44 : 0x88FFFFFF;
+        // Compact center free-plane pivot cube
+        double cs = scale * 0.085;
+        int centerStroke = highlight == GizmoHandle.CENTER ? COL_PIVOT_HOVER : COL_PIVOT;
+        int centerFill = highlight == GizmoHandle.CENTER ? 0x88E8EEF7 : 0x48CFD8E6;
         Gizmos.cuboid(new AABB(anchor.x - cs, anchor.y - cs, anchor.z - cs, anchor.x + cs, anchor.y + cs, anchor.z + cs),
-                GizmoStyle.strokeAndFill(centerStroke, 2.0f, centerFill)).setAlwaysOnTop();
+                GizmoStyle.strokeAndFill(centerStroke, 1.3f, centerFill)).setAlwaysOnTop();
 
         if (label != null && !label.isEmpty()) {
-            Gizmos.billboardText(label, anchor.add(0, -scale * 0.25, 0),
-                    TextGizmo.Style.forColorAndCentered(0xFFFFFFFF)).setAlwaysOnTop();
+            Gizmos.billboardText(label, anchor.add(0, -scale * 0.22, 0),
+                    TextGizmo.Style.forColorAndCentered(COL_HOVER_PLANE)).setAlwaysOnTop();
         }
     }
 
     private static void drawPlaneHandle(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int stroke, int fill) {
-        Gizmos.rect(a, b, c, d, GizmoStyle.strokeAndFill(stroke, 1.5f, fill)).setAlwaysOnTop();
+        Gizmos.rect(a, b, c, d, GizmoStyle.strokeAndFill(stroke, 1.0f, fill)).setAlwaysOnTop();
     }
 
     public static void drawParabola(double[] from, double[] to, int argb, float width, boolean alwaysOnTop) {

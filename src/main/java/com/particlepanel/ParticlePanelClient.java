@@ -8,8 +8,8 @@ import com.particlepanel.panel.Show;
 import com.particlepanel.panel.ShowCodec;
 import com.particlepanel.panel.ShowRunner;
 import com.particlepanel.ui.PanelScreen;
-import com.particlepanel.ui.TutorialScreen;
 import com.particlepanel.ui.TutorialState;
+import com.particlepanel.ui.WorkspaceState;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -18,6 +18,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +40,7 @@ public final class ParticlePanelClient implements ClientModInitializer {
     private static int fireworksRequestTicks;
     private static int firstRunTicks;
     private static boolean firstRunHandled;
+    private static int reopenCooldownTicks;
 
     @Override
     public void onInitializeClient() {
@@ -65,9 +67,22 @@ public final class ParticlePanelClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (openKey != null) {
+            if (reopenCooldownTicks > 0) {
+                reopenCooldownTicks--;
+                if (openKey != null) {
+                    while (openKey.consumeClick()) {
+                        // Drain buffered click from the key press that just closed the workspace.
+                    }
+                }
+            } else if (openKey != null) {
                 while (openKey.consumeClick()) {
-                    openPanel();
+                    if (client.screen == null) {
+                        if (WorkspaceState.lastOpened() == WorkspaceState.Kind.FIREWORK) {
+                            openFireworks();
+                        } else {
+                            openPanel();
+                        }
+                    }
                 }
             }
             processOpenRequest(client);
@@ -125,6 +140,7 @@ public final class ParticlePanelClient implements ClientModInitializer {
         if (openRequested) {
             if (client.screen == null) {
                 openRequested = false;
+                WorkspaceState.setLastOpened(WorkspaceState.Kind.PARTICLE);
                 client.setScreen(new PanelScreen());
             } else if (++openRequestTicks > 5) {
                 // Some other screen is intentionally open; drop the request instead of popping it later.
@@ -134,9 +150,25 @@ public final class ParticlePanelClient implements ClientModInitializer {
         if (fireworksRequested) {
             if (client.screen == null) {
                 fireworksRequested = false;
+                WorkspaceState.setLastOpened(WorkspaceState.Kind.FIREWORK);
                 client.setScreen(new com.particlepanel.ui.FireworkScreen());
             } else if (++fireworksRequestTicks > 5) {
                 fireworksRequested = false;
+            }
+        }
+    }
+
+    /** Returns true when {@code event} matches the user's configured open keybinding (default P). */
+    public static boolean matchesOpenKey(KeyEvent event) {
+        return openKey != null && event != null && openKey.matches(event);
+    }
+
+    /** Suppresses immediate re-open when the user toggles the editor closed via the open key. */
+    public static void markClosedByKey() {
+        reopenCooldownTicks = 4;
+        if (openKey != null) {
+            while (openKey.consumeClick()) {
+                // Drain buffered click.
             }
         }
     }

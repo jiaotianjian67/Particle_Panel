@@ -155,13 +155,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int mouseY;
 
     private final ViewportController viewport = new ViewportController(this, new ShotViewportAdapter());
+    private final UiThemeDialog themeDialog = new UiThemeDialog();
     private PointTarget selectedPoint = PointTarget.BURST;
     private boolean soloPointMode;
     private boolean showAllTrajectories = true;
     private boolean collapseLeft;
     private boolean collapseRight;
     private boolean collapseBottom;
-    private int topBarH = 18;
+    private int topBarH = 15;
     private int dockLeftW;
     private int dockRightW;
     private int dockBottomH;
@@ -180,24 +181,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     public FireworkScreen() {
         super(Component.literal("烟花秀"));
-        this.show = Show.sample();
+        this.show = WorkspaceState.fireworkShow(Minecraft.getInstance());
         this.selectedShot = 0;
-        initializeOrigin(this.show);
         if (!TutorialState.guideSeen()) {
             this.guideActive = true;
             TutorialState.markGuideSeen();
-        }
-    }
-
-    private static void initializeOrigin(Show show) {
-        Minecraft client = Minecraft.getInstance();
-        if (client != null && client.player != null) {
-            Vec3 eye = client.player.getEyePosition();
-            Vec3 look = client.player.getLookAngle();
-            show.originMode = OriginMode.MANUAL;
-            show.manualX = eye.x + look.x * 45.0;
-            show.manualY = eye.y + look.y * 45.0 + 18.0;
-            show.manualZ = eye.z + look.z * 45.0;
         }
     }
 
@@ -244,12 +232,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean hasModalDialog() {
         return this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
-                || this.aiOpen || this.shortcutsOpen;
+                || this.aiOpen || this.shortcutsOpen || this.themeDialog.isOpen();
     }
 
     @Override
     public boolean isTextEditing() {
-        return this.editKey != null;
+        return this.editKey != null || this.themeDialog.isEditingHex();
     }
 
     @Override
@@ -300,6 +288,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             if (this.shortcutsOpen) {
                 drawShortcutsDialog(graphics);
+            }
+            if (this.themeDialog.isOpen()) {
+                this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
             if (this.guideActive) {
                 drawGuide(graphics);
@@ -352,38 +343,47 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     private void drawMain(GuiGraphicsExtractor g) {
-        int pad = 3;
-        int topH = 18;
+        UiThemeConfig cfg = Ui.theme();
+        double scale = cfg.scaleFactor();
+        int tileGap = cfg.tileGapPx();
+        int pad = 2;
+        int topH = 15;
         this.topBarH = topH;
         boolean hidden = this.viewport.panelsHidden();
-        this.dockLeftW = hidden || this.collapseLeft ? 0 : Math.min(220, Math.max(150, this.width * 22 / 100));
-        this.dockRightW = hidden || this.collapseRight ? 0 : Math.min(230, Math.max(165, this.width * 24 / 100));
-        this.dockBottomH = hidden || this.collapseBottom ? 0 : Math.min(132, Math.max(92, (int) (this.height * 0.27)));
+        this.dockLeftW = hidden || this.collapseLeft ? 0 : (int) Math.round(Math.min(162, Math.max(118, this.width * 0.16)) * scale);
+        this.dockRightW = hidden || this.collapseRight ? 0 : (int) Math.round(Math.min(178, Math.max(138, this.width * 0.18)) * scale);
+        this.dockBottomH = hidden || this.collapseBottom ? 0 : (int) Math.round(Math.min(88, Math.max(68, this.height * 0.21)) * scale);
 
-        // Top toolbar (Axiom-style compact bar)
-        g.fill(0, 0, this.width, topH, 0xE0141924);
-        g.fill(0, topH - 1, this.width, topH, Ui.BORDER);
-        Ui.textShadow(g, this.font, "烟花秀", pad + 1, 5, Ui.ACCENT2);
+        // Sleek Axiom-style top menu bar with two parallel equal-tier workspace tabs
+        g.fill(0, 0, this.width, topH, cfg.topBarBg());
+        g.fill(0, topH - 1, this.width, topH, cfg.border());
 
-        int bx = pad + 40;
-        int nameW = Math.min(96, Math.max(54, this.width / 8));
+        int bx = 2;
+        bx = topTab(g, bx, 2, "粒子系统", "ws:particle", false);
+        bx = topTab(g, bx, 2, "烟花秀", "ws:firework", true);
+        g.fill(bx, 2, bx + 1, topH - 2, cfg.border());
+        bx += 4;
+
+        int nameW = Math.min(72, Math.max(42, this.width / 11));
         boolean editingName = "NAME".equals(this.editKey);
-        drawValueBox(g, bx, 3, nameW, 12, "NAME", editingName ? this.editBuffer : this.show.name, 0);
-        hot("e:NAME", bx, 3, nameW, 12);
+        drawValueBox(g, bx, 2, nameW, 11, "NAME", editingName ? this.editBuffer : this.show.name, 0);
+        hot("e:NAME", bx, 2, nameW, 11);
         bx += nameW + 4;
 
+        bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
         boolean altHeld = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
-        bx = topPill(g, bx, 3, altHeld ? "模式:单点(Alt)" : "模式:整体", "vp:solo", altHeld);
-        String ptLabel = this.selectedPoint == PointTarget.LAUNCH ? "点位:发射" : "点位:爆炸";
-        bx = topPill(g, bx, 3, ptLabel, "vp:pt", this.selectedPoint == PointTarget.LAUNCH);
-        bx = topPill(g, bx, 3, this.showAllTrajectories ? "轨迹:全显" : "轨迹:选中", "vp:traj", this.showAllTrajectories);
-        bx = topPill(g, bx, 3, "聚焦F", "vp:focus", false);
-        bx = topPill(g, bx, 3, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
+        bx = topPill(g, bx, 2, altHeld ? "单点(Alt)" : "整体", "vp:solo", altHeld);
+        String ptLabel = this.selectedPoint == PointTarget.LAUNCH ? "点:射" : "点:爆";
+        bx = topPill(g, bx, 2, ptLabel, "vp:pt", this.selectedPoint == PointTarget.LAUNCH);
+        bx = topPill(g, bx, 2, this.showAllTrajectories ? "轨迹:全" : "轨迹:选", "vp:traj", this.showAllTrajectories);
+        bx = topPill(g, bx, 2, "聚焦F", "vp:focus", false);
+        bx = topPill(g, bx, 2, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
 
-        int rightCtrlX = this.width - 66;
-        topPill(g, rightCtrlX, 3, this.collapseLeft ? "+左" : "-左", "vp:cl", !this.collapseLeft);
-        topPill(g, rightCtrlX + 22, 3, this.collapseBottom ? "+下" : "-下", "vp:cb", !this.collapseBottom);
-        topPill(g, rightCtrlX + 44, 3, this.collapseRight ? "+右" : "-右", "vp:cr", !this.collapseRight);
+        int rightCtrlX = this.width - 70;
+        topPill(g, rightCtrlX, 2, this.collapseLeft ? "+左" : "左", "vp:cl", !this.collapseLeft);
+        topPill(g, rightCtrlX + 18, 2, this.collapseBottom ? "+下" : "下", "vp:cb", !this.collapseBottom);
+        topPill(g, rightCtrlX + 36, 2, this.collapseRight ? "+右" : "右", "vp:cr", !this.collapseRight);
+        topPill(g, rightCtrlX + 54, 2, "×", "act:close", false);
 
         String info;
         int infoColor;
@@ -391,42 +391,41 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             int age = ShowRunner.age();
             int duration = Math.max(1, ShowRunner.duration());
             info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
-            infoColor = Ui.OK;
+            infoColor = cfg.ok();
         } else if (this.statusTicks > 0) {
             info = this.status;
-            infoColor = Ui.WARN;
+            infoColor = cfg.warn();
         } else {
             info = this.show.shots.size() + "发 · " + Ui.fmt(this.show.durationTicks() / 20.0, 1) + "s";
-            infoColor = Ui.TEXT_DIM;
+            infoColor = cfg.textDim();
         }
         int infoAvail = rightCtrlX - bx - 6;
         if (infoAvail > 24) {
             String fittedInfo = Ui.fit(this.font, info, infoAvail);
-            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - this.font.width(fittedInfo), 5, infoColor);
+            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - this.font.width(fittedInfo), 4, infoColor);
         }
 
-        int sideH = Math.max(60, this.height - topH - this.dockBottomH);
+        int sideH = Math.max(52, this.height - topH - this.dockBottomH - tileGap);
         if (this.dockLeftW > 0) {
-            drawLibrary(g, 0, topH, this.dockLeftW, sideH);
+            drawLibrary(g, tileGap, topH + tileGap, this.dockLeftW - tileGap, sideH - tileGap);
         } else {
             this.libraryPanelW = 0;
             this.presetListH = 0;
         }
         if (this.dockRightW > 0) {
-            drawEditor(g, this.width - this.dockRightW, topH, this.dockRightW, sideH);
+            drawEditor(g, this.width - this.dockRightW, topH + tileGap, this.dockRightW - tileGap, sideH - tileGap);
         } else {
             this.editorPanelW = 0;
             this.editorH = 0;
         }
         if (this.dockBottomH > 0) {
             int by = this.height - this.dockBottomH;
-            int footerH = 34;
-            int tlH = Math.max(54, this.dockBottomH - footerH - 2);
-            g.fill(0, by, this.width, this.height, 0xDF131722);
-            drawTimeline(g, 0, by, this.width, tlH);
+            int footerH = 29;
+            int tlH = Math.max(36, this.dockBottomH - footerH - tileGap);
+            drawTimeline(g, tileGap, by, this.width - tileGap * 2, tlH);
             int fy = this.height - footerH;
-            g.fill(0, fy, this.width, this.height, 0xEB151A25);
-            g.fill(0, fy, this.width, fy + 1, Ui.BORDER);
+            Ui.roundedFill(g, 0, fy, this.width, footerH, 0, cfg.topBarBg());
+            g.fill(0, fy, this.width, fy + 1, cfg.border());
             drawFooter(g, pad, fy + 2, this.width - pad * 2);
         } else {
             this.timelineW = 0;
@@ -434,52 +433,64 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
     }
 
+    private int topTab(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
+        UiThemeConfig cfg = Ui.theme();
+        int w = this.font.width(label) + 10;
+        boolean hov = hover(x, y, w, 11);
+        int fill = active ? cfg.headerBg(true) : (hov ? cfg.btnFill(true, true) : 0x00000000);
+        int border = active ? cfg.accent() : (hov ? cfg.borderHover() : cfg.border());
+        Ui.roundedFrame(g, x, y, w, 11, Math.min(2, cfg.radius()), fill, border);
+        Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : cfg.textDim());
+        hot(id, x, y, w, 11);
+        return x + w + 2;
+    }
+
     private int topPill(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
-        int w = this.font.width(label) + 8;
-        boolean hov = hover(x, y, w, 12);
-        Ui.frame(g, x, y, w, 12, active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN), active ? Ui.ACCENT2 : Ui.BORDER);
-        Ui.text(g, this.font, label, x + 4, y + 2, active ? 0xFFFFFFFF : Ui.TEXT);
-        hot(id, x, y, w, 12);
+        int w = this.font.width(label) + 6;
+        boolean hov = hover(x, y, w, 11);
+        Ui.button(g, this.font, x, y, w, 11, label, hov, true, active);
+        hot(id, x, y, w, 11);
         return x + w + 2;
     }
 
     private void drawLibrary(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        UiThemeConfig cfg = Ui.theme();
         this.libraryPanelX = x;
         this.libraryPanelW = w;
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "烟花库", x + 4, y + 3, Ui.ACCENT);
+        Ui.dockPanel(g, x, y, w, h, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true);
         String category = this.categoryIndex <= 0 ? "全部" : FireworkRegistry.categories()[this.categoryIndex - 1];
-        int catY = y + 13;
-        int btn = 12;
-        Ui.button(g, this.font, x + 4, catY, btn, 11, "<", hover(x + 4, catY, btn, 11), true);
-        Ui.button(g, this.font, x + w - 4 - btn, catY, btn, 11, ">", hover(x + w - 4 - btn, catY, btn, 11), true);
-        Ui.text(g, this.font, category + " (" + this.filtered.size() + ")", x + 20, catY + 2, 0xFFFFFFFF);
-        hot("cat:prev", x + 4, catY, btn, 11);
-        hot("cat:next", x + w - 4 - btn, catY, btn, 11);
+        int catY = y + 15;
+        int btn = 11;
+        Ui.button(g, this.font, x + 3, catY, btn, 10, "<", hover(x + 3, catY, btn, 10), true);
+        Ui.button(g, this.font, x + w - 3 - btn, catY, btn, 10, ">", hover(x + w - 3 - btn, catY, btn, 10), true);
+        Ui.text(g, this.font, Ui.fit(this.font, category + " (" + this.filtered.size() + ")", w - 32), x + 17, catY + 1, cfg.text());
+        hot("cat:prev", x + 3, catY, btn, 10);
+        hot("cat:next", x + w - 3 - btn, catY, btn, 10);
 
-        int listY = catY + 14;
+        int listY = catY + 12;
         if ("节日".equals(category)) {
-            int festY = catY + 13;
-            Ui.button(g, this.font, x + 4, festY, btn, 11, "<", hover(x + 4, festY, btn, 11), true);
-            Ui.button(g, this.font, x + w - 4 - btn, festY, btn, 11, ">", hover(x + w - 4 - btn, festY, btn, 11), true);
+            int festY = catY + 11;
+            Ui.button(g, this.font, x + 3, festY, btn, 10, "<", hover(x + 3, festY, btn, 10), true);
+            Ui.button(g, this.font, x + w - 3 - btn, festY, btn, 10, ">", hover(x + w - 3 - btn, festY, btn, 10), true);
             String festName = this.festivalIndex <= 0 ? "全部节日"
                     : FireworkRegistry.festivals().get(Math.min(this.festivalIndex - 1, FireworkRegistry.festivals().size() - 1)).zh();
-            Ui.text(g, this.font, Ui.fit(this.font, festName, w - 52), x + 20, festY + 2, 0xFFFFD27A);
-            hot("fest:prev", x + 4, festY, btn, 11);
-            hot("fest:next", x + w - 4 - btn, festY, btn, 11);
-            listY = festY + 13;
+            Ui.text(g, this.font, Ui.fit(this.font, festName, w - 36), x + 17, festY + 1, cfg.warn());
+            hot("fest:prev", x + 3, festY, btn, 10);
+            hot("fest:next", x + w - 3 - btn, festY, btn, 10);
+            listY = festY + 12;
         }
         int listH = h - (listY - y) - 2;
         this.presetListY = listY;
         this.presetListH = listH;
-        int rowH = 25;
+        int rowH = 19;
         int total = this.filtered.size() * rowH;
         this.presetMaxScroll = Math.max(0, total - listH);
         if (this.presetScroll > this.presetMaxScroll) {
             this.presetScroll = this.presetMaxScroll;
         }
-        int thumbW = 38;
-        int thumbH = 21;
+        int thumbW = 26;
+        int thumbH = 15;
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.presetScroll;
         for (int i = 0; i < this.filtered.size(); i++) {
@@ -488,24 +499,24 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             boolean hov = visible && hover(x + 1, ry, w - 2, rowH - 1);
             if (visible) {
                 if (hov) {
-                    g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, 0x553F6E8E);
+                    g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, cfg.rowHoverFill());
                 }
-                int tx = x + 4;
+                int tx = x + 3;
                 int ty = ry + 2;
-                g.fill(tx - 1, ty - 1, tx + thumbW + 1, ty + thumbH + 1, 0xFF0A0D14);
+                g.fill(tx - 1, ty - 1, tx + thumbW + 1, ty + thumbH + 1, 0xFF0A0D12);
                 drawThumbnail(g, preset, tx, ty, thumbW, thumbH);
-                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 12), tx + thumbW + 4, ry + 4, hov ? 0xFFFFFFFF : Ui.TEXT);
-                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 12), tx + thumbW + 4, ry + 14, Ui.TEXT_DIM);
+                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 11), tx + thumbW + 4, ry + 1, hov ? 0xFFFFFFFF : cfg.text());
+                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 11), tx + thumbW + 4, ry + 10, cfg.textDim());
                 hot("fw:" + i, x + 1, ry, w - 2, rowH - 1);
             }
             ry += rowH;
         }
         g.disableScissor();
-        this.libraryScrollRect[0] = x + w - 6;
+        this.libraryScrollRect[0] = x + w - 5;
         this.libraryScrollRect[1] = listY;
-        this.libraryScrollRect[2] = 6;
+        this.libraryScrollRect[2] = 5;
         this.libraryScrollRect[3] = listH;
-        drawScrollBar(g, x + w - 6, listY, 6, listH, this.presetScroll, this.presetMaxScroll, total);
+        drawScrollBar(g, x + w - 5, listY, 5, listH, this.presetScroll, this.presetMaxScroll, total);
     }
 
     private void drawThumbnail(GuiGraphicsExtractor g, FireworkPreset preset, int x, int y, int w, int h) {
@@ -522,17 +533,18 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawEditor(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        UiThemeConfig cfg = Ui.theme();
         this.editorPanelX = x;
         this.editorPanelW = w;
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
+        Ui.dockPanel(g, x, y, w, h, false);
         Shot shot = selectedShot();
-        Ui.text(g, this.font, shot == null ? "镜头参数" : "镜头参数 · " + shot.preset().zh, x + 4, y + 3, Ui.ACCENT);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, shot == null ? "镜头参数" : "参数 · " + shot.preset().zh, true);
         int listY = y + 14;
-        int listH = h - 16;
+        int listH = h - 15;
         this.editorY = listY;
         this.editorH = listH;
         if (shot == null) {
-            Ui.text(g, this.font, "左侧点击烟花加入时间线", x + 6, listY + 4, Ui.TEXT_DIM);
+            Ui.text(g, this.font, "左侧点击烟花加入时间线", x + 6, listY + 4, cfg.textDim());
             this.editorMaxScroll = 0;
             return;
         }
@@ -670,27 +682,28 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawTimeline(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        UiThemeConfig cfg = Ui.theme();
         this.timelineX = x;
         this.timelineY = y;
         this.timelineW = w;
         this.timelineH = h;
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "时间线", x + 4, y + 3, Ui.ACCENT);
-        int dupX = x + 44;
+        Ui.dockPanel(g, x, y, w, h, false);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "时间线", false);
+        int dupX = x + 46;
         Ui.button(g, this.font, dupX, y + 1, 24, 11, "复制", hover(dupX, y + 1, 24, 11), selectedShot() != null);
         Ui.button(g, this.font, dupX + 26, y + 1, 24, 11, "删除", hover(dupX + 26, y + 1, 24, 11), selectedShot() != null);
         if (selectedShot() != null) {
             hot("shot:dup", dupX, y + 1, 24, 11);
             hot("shot:del", dupX + 26, y + 1, 24, 11);
         }
-        int stashX = dupX + 56;
-        Ui.button(g, this.font, stashX, y + 1, 30, 11, "预览", hover(stashX, y + 1, 30, 11), true);
-        Ui.button(g, this.font, stashX + 32, y + 1, 30, 11, "暂存", hover(stashX + 32, y + 1, 30, 11), true);
-        Ui.button(g, this.font, stashX + 64, y + 1, 30, 11, "恢复", hover(stashX + 64, y + 1, 30, 11),
+        int stashX = dupX + 54;
+        Ui.button(g, this.font, stashX, y + 1, 28, 11, "预览", hover(stashX, y + 1, 28, 11), true);
+        Ui.button(g, this.font, stashX + 30, y + 1, 28, 11, "暂存", hover(stashX + 30, y + 1, 28, 11), true);
+        Ui.button(g, this.font, stashX + 60, y + 1, 28, 11, "恢复", hover(stashX + 60, y + 1, 28, 11),
                 ShowStore.loadStash() != null);
-        hot("act:previewshow", stashX, y + 1, 30, 11);
-        hot("act:stash", stashX + 32, y + 1, 30, 11);
-        hot("act:stashload", stashX + 64, y + 1, 30, 11);
+        hot("act:previewshow", stashX, y + 1, 28, 11);
+        hot("act:stash", stashX + 30, y + 1, 28, 11);
+        hot("act:stashload", stashX + 60, y + 1, 28, 11);
         int zoomX = x + w - 62;
         Ui.button(g, this.font, zoomX, y + 1, 12, 11, "-", hover(zoomX, y + 1, 12, 11), true);
         Ui.button(g, this.font, zoomX + 46, y + 1, 12, 11, "+", hover(zoomX + 46, y + 1, 12, 11), true);
@@ -701,27 +714,27 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         span = Math.max(40, span);
         this.timelineOffset = clamp(this.timelineOffset, 0, Math.max(0, end - span));
         String spanTxt = Ui.fmt(span / 20.0, 1) + "s";
-        Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - this.font.width(spanTxt)) / 2, y + 3, Ui.TEXT_DIM);
+        Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - this.font.width(spanTxt)) / 2, y + 3, cfg.textDim());
 
         Shot selInfo = selectedShot();
         if (selInfo != null) {
-            int infoX = dupX + 158;
+            int infoX = stashX + 94;
             int infoW = zoomX - infoX - 6;
             if (infoW > 40) {
-                String infoText = selInfo.preset().zh + "  时长 " + Ui.fmt(selInfo.effectiveDuration() / 20.0, 1) + "s";
-                Ui.text(g, this.font, Ui.fit(this.font, infoText, infoW), infoX, y + 3, Ui.TEXT_DIM);
+                String infoText = selInfo.preset().zh + " · " + Ui.fmt(selInfo.effectiveDuration() / 20.0, 1) + "s";
+                Ui.text(g, this.font, Ui.fit(this.font, infoText, infoW), infoX, y + 3, cfg.textDim());
             }
         }
 
-        int trackX = x + 6;
-        int trackW = w - 12;
-        int trackY = y + 18;
-        int trackH = h - 24;
+        int trackX = x + 4;
+        int trackW = w - 8;
+        int trackY = y + 15;
+        int trackH = Math.max(18, h - 20);
         this.timelineTrackX = trackX;
         this.timelineTrackY = trackY;
         this.timelineTrackW = trackW;
         this.timelineScale = trackW / (double) Math.max(1, span);
-        g.fill(trackX, trackY, trackX + trackW, trackY + trackH, 0xFF12161F);
+        g.fill(trackX, trackY, trackX + trackW, trackY + trackH, cfg.inputBg(false));
         g.enableScissor(trackX, trackY, trackX + trackW, trackY + trackH);
 
         int step = 20;
@@ -800,24 +813,23 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawFooter(GuiGraphicsExtractor g, int x, int y, int w) {
+        UiThemeConfig cfg = Ui.theme();
         int oy = y;
-        Ui.text(g, this.font, "原点", x, oy + 3, Ui.TEXT_DIM);
+        Ui.text(g, this.font, "原点", x, oy + 2, cfg.textDim());
         int bx = x + 22;
-        int bw = 32;
+        int bw = 34;
         for (OriginMode mode : OriginMode.values()) {
             boolean active = this.show.originMode == mode;
-            boolean hov = hover(bx, oy, bw, 13);
-            Ui.frame(g, bx, oy, bw, 13, active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN), active ? Ui.ACCENT2 : Ui.BORDER);
-            String label = mode.zh;
-            Ui.text(g, this.font, label, bx + (bw - this.font.width(label)) / 2, oy + 2, active ? 0xFFFFFFFF : Ui.TEXT_DIM);
-            hot("origin:" + mode.name(), bx, oy, bw, 13);
+            boolean hov = hover(bx, oy, bw, 11);
+            Ui.button(g, this.font, bx, oy, bw, 11, mode.zh, hov, true, active);
+            hot("origin:" + mode.name(), bx, oy, bw, 11);
             bx += bw + 2;
         }
         if (this.show.originMode == OriginMode.MANUAL) {
             bx += 3;
-            bx = manualField(g, bx, oy, "X", "M_X", this.show.manualX, 32);
-            bx = manualField(g, bx, oy, "Y", "M_Y", this.show.manualY, 32);
-            bx = manualField(g, bx, oy, "Z", "M_Z", this.show.manualZ, 32);
+            bx = manualField(g, bx, oy, "X", "M_X", this.show.manualX, 30);
+            bx = manualField(g, bx, oy, "Y", "M_Y", this.show.manualY, 30);
+            bx = manualField(g, bx, oy, "Z", "M_Z", this.show.manualZ, 30);
         } else {
             String hint = switch (this.show.originMode) {
                 case PLAYER -> "播放时取玩家前方 30 格";
@@ -825,57 +837,57 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 case FEET -> "播放时取脚下";
                 default -> "";
             };
-            Ui.text(g, this.font, hint, bx + 4, oy + 3, Ui.TEXT_DIM);
+            Ui.text(g, this.font, hint, bx + 4, oy + 2, cfg.textDim());
         }
         int rightX = x + w;
-        int toggleW = 46;
+        int toggleW = 42;
         int loopX = rightX - toggleW;
-        Ui.toggle(g, this.font, loopX, oy, toggleW, 13, "循环", this.show.loop, hover(loopX, oy, toggleW, 13));
-        hot("tgl:loop", loopX, oy, toggleW, 13);
-        int pickW = 58;
+        Ui.toggle(g, this.font, loopX, oy, toggleW, 11, "循环", this.show.loop, hover(loopX, oy, toggleW, 11));
+        hot("tgl:loop", loopX, oy, toggleW, 11);
+        int pickW = 54;
         int pickX = loopX - pickW - 3;
-        Ui.button(g, this.font, pickX, oy, pickW, 13, "视角取点", hover(pickX, oy, pickW, 13), true);
-        hot("act:pick", pickX, oy, pickW, 13);
-        int keyX = pickX - 34;
-        Ui.button(g, this.font, keyX, oy, 31, 13, "键位", hover(keyX, oy, 31, 13), true);
-        hot("act:shortcuts", keyX, oy, 31, 13);
+        Ui.button(g, this.font, pickX, oy, pickW, 11, "视角取点", hover(pickX, oy, pickW, 11), true);
+        hot("act:pick", pickX, oy, pickW, 11);
+        int keyX = pickX - 32;
+        Ui.button(g, this.font, keyX, oy, 29, 11, "键位", hover(keyX, oy, 29, 11), true);
+        hot("act:shortcuts", keyX, oy, 29, 11);
 
-        int ay = y + 16;
+        // Parallel workspace: Particle System tab lives in top bar (no subordinate back button here)
+        int ay = y + 13;
         int ax = x;
-        ax = actionButton(g, ax, ay, 40, "播放", "act:play", ShowRunner.isPlaying() ? Ui.OK : Ui.TEXT);
-        ax = actionButton(g, ax, ay, 36, "停止", "act:stop", Ui.WARN);
-        ax = actionButton(g, ax, ay, 50, "清空粒子", "act:clear", Ui.ERR);
-        ax = actionButton(g, ax, ay, 50, "自动编排", "act:auto", Ui.ACCENT);
-        ax = actionButton(g, ax, ay, 50, "AI编排", "act:ai", Ui.ACCENT2);
-        ax = actionButton(g, ax, ay, 36, "保存", "act:save", Ui.TEXT);
-        ax = actionButton(g, ax, ay, 36, "读取", "act:load", Ui.TEXT);
-        ax = actionButton(g, ax, ay, 36, "导出", "act:export", Ui.ACCENT2);
-        ax = actionButton(g, ax, ay, 36, "教程", "act:tutorial", Ui.TEXT);
-        ax = actionButton(g, ax, ay, 50, "返回面板", "act:back", Ui.TEXT);
-        ax = actionButton(g, ax, ay, 36, "关闭", "act:close", Ui.TEXT);
+        ax = actionButton(g, ax, ay, 36, "播放", "act:play", ShowRunner.isPlaying() ? cfg.ok() : cfg.text());
+        ax = actionButton(g, ax, ay, 32, "停止", "act:stop", cfg.warn());
+        ax = actionButton(g, ax, ay, 46, "清空粒子", "act:clear", cfg.err());
+        ax = actionButton(g, ax, ay, 46, "自动编排", "act:auto", cfg.accent());
+        ax = actionButton(g, ax, ay, 46, "AI编排", "act:ai", cfg.accent2());
+        ax = actionButton(g, ax, ay, 32, "保存", "act:save", cfg.text());
+        ax = actionButton(g, ax, ay, 32, "读取", "act:load", cfg.text());
+        ax = actionButton(g, ax, ay, 32, "导出", "act:export", cfg.accent2());
+        ax = actionButton(g, ax, ay, 32, "教程", "act:tutorial", cfg.text());
+        ax = actionButton(g, ax, ay, 32, "关闭", "act:close", cfg.text());
     }
 
     private int manualField(GuiGraphicsExtractor g, int x, int y, String label, String field, double value, int w) {
-        Ui.text(g, this.font, label, x, y + 3, Ui.TEXT_DIM);
+        Ui.text(g, this.font, label, x, y + 2, Ui.theme().textDim());
         int vx = x + 9;
         boolean editing = field.equals(this.editKey);
-        drawValueBox(g, vx, y, w, 13, field, editing ? this.editBuffer : Ui.fmt(value, 0), 0);
-        hot("e:" + field, vx, y, w, 13);
+        drawValueBox(g, vx, y, w, 11, field, editing ? this.editBuffer : Ui.fmt(value, 0), 0);
+        hot("e:" + field, vx, y, w, 11);
         return vx + w + 3;
     }
 
     private int actionButton(GuiGraphicsExtractor g, int x, int y, int w, String label, String id, int color) {
-        boolean hov = hover(x, y, w, 15);
-        Ui.frame(g, x, y, w, 15, hov ? Ui.BTN_HOVER : Ui.BTN, hov ? Ui.ACCENT : Ui.BORDER);
-        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 3, color);
-        hot(id, x, y, w, 15);
-        return x + w + 4;
+        UiThemeConfig cfg = Ui.theme();
+        boolean hov = hover(x, y, w, 12);
+        Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), cfg.btnFill(hov, true), hov ? cfg.accent() : cfg.border());
+        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 2, color);
+        hot(id, x, y, w, 12);
+        return x + w + 3;
     }
 
     private int section(GuiGraphicsExtractor g, int x, int y, int w, String title) {
         if (y + 10 > this.editorY - 20 && y < this.editorY + this.editorH + 20) {
-            g.fill(x, y + 5, x + w, y + 6, 0x334A5C80);
-            Ui.text(g, this.font, title, x, y, 0xFF7FA6C8);
+            Ui.sectionHeader(g, this.font, x, y, w, 10, title);
         }
         return y + 11;
     }
@@ -920,21 +932,17 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawValueBox(GuiGraphicsExtractor g, int x, int y, int w, int h, String field, String text, int leftPad) {
+        UiThemeConfig cfg = Ui.theme();
         boolean editing = field.equals(this.editKey);
-        g.fill(x, y, x + w, y + h, editing ? 0xFF102030 : 0xFF1A1F2B);
-        int border = editing ? Ui.ACCENT : 0xFF2E3648;
-        g.fill(x, y, x + w, y + 1, border);
-        g.fill(x, y + h - 1, x + w, y + h, border);
-        g.fill(x, y, x + 1, y + h, border);
-        g.fill(x + w - 1, y, x + w, y + h, border);
+        Ui.roundedFrame(g, x, y, w, h, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         String fitted = Ui.fit(this.font, text, w - 4 - leftPad);
         if (editing && this.editSelectAll && !fitted.isEmpty()) {
-            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, 0x664F86B8);
+            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, cfg.rowSelectedFill());
         }
-        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : Ui.TEXT);
+        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : cfg.text());
         if (editing && !this.editSelectAll) {
             int caretX = x + 2 + leftPad + this.font.width(text.substring(0, Math.min(this.editCursor, text.length())));
-            g.fill(caretX, y + 2, caretX + 1, y + h - 2, Ui.ACCENT);
+            g.fill(caretX, y + 2, caretX + 1, y + h - 2, cfg.accent());
         }
     }
 
@@ -1158,6 +1166,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             Show previous = ShowCodec.fromJson(this.undoStack.pop());
             if (previous != null) {
                 this.show = previous;
+                WorkspaceState.setFireworkShow(previous);
                 this.selectedShot = Math.min(this.selectedShot, Math.max(0, this.show.shots.size() - 1));
                 status("已撤销");
             }
@@ -1176,6 +1185,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             Show next = ShowCodec.fromJson(this.redoStack.pop());
             if (next != null) {
                 this.show = next;
+                WorkspaceState.setFireworkShow(next);
                 this.selectedShot = Math.min(this.selectedShot, Math.max(0, this.show.shots.size() - 1));
                 status("已重做");
             }
@@ -1262,6 +1272,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             generated.manualZ = this.show.manualZ;
             ShowStore.stash(this.show);
             this.show = generated;
+            WorkspaceState.setFireworkShow(generated);
             this.selectedShot = 0;
             this.editorScroll = 0;
             this.aiOpen = false;
@@ -1481,6 +1492,22 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         double mx = event.x();
         double my = event.y();
         Minecraft client = Minecraft.getInstance();
+        if (this.themeDialog.isOpen()) {
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("theme:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            return true;
+        }
         if (this.pickerOpen) {
             if (event.button() != 0) {
                 return true;
@@ -1717,7 +1744,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.dialogScroll = clamp(this.dialogScroll - delta, 0, Math.max(0, this.dialogScroll + 2000));
             return true;
         }
-        if (this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen) {
+        if (this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen || this.themeDialog.isOpen()) {
             return true;
         }
         boolean inLibrary = mx >= this.libraryPanelX && mx <= this.libraryPanelX + this.libraryPanelW
@@ -1747,6 +1774,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
+        if (this.themeDialog.keyPressed(event)) {
+            return true;
+        }
         if (this.shortcutsOpen && this.rebindingAction != null) {
             if (key != 256) {
                 this.shortcuts.bind(this.rebindingAction, key,
@@ -1856,6 +1886,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             return true;
         }
+        if (!this.shortcutsOpen && !hasModalDialog() && !this.viewport.isInteracting()
+                && ParticlePanelClient.matchesOpenKey(event)) {
+            ParticlePanelClient.markClosedByKey();
+            this.onClose();
+            return true;
+        }
         if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
             return true;
         }
@@ -1894,6 +1930,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (this.themeDialog.charTyped(event)) {
+            return true;
+        }
         if (this.editKey != null) {
             char c = (char) event.codepoint();
             if (isAllowedChar(c) && this.editBuffer.length() < 24) {
@@ -1926,11 +1965,27 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void action(String id) {
+        if (this.themeDialog.handleAction(id)) {
+            return;
+        }
+        if (id.startsWith("ws:")) {
+            if (id.equals("ws:particle")) {
+                WorkspaceState.switchTo(Minecraft.getInstance(), WorkspaceState.Kind.PARTICLE);
+            }
+            return;
+        }
         if (shouldSnapshot(id)) {
             pushUndo();
         }
         if (id.startsWith("vp:")) {
             switch (id.substring(3)) {
+                case "theme" -> {
+                    if (this.themeDialog.isOpen()) {
+                        this.themeDialog.close();
+                    } else {
+                        this.themeDialog.open();
+                    }
+                }
                 case "solo" -> this.soloPointMode = !this.soloPointMode;
                 case "pt" -> this.selectedPoint = this.selectedPoint == PointTarget.BURST ? PointTarget.LAUNCH : PointTarget.BURST;
                 case "traj" -> this.showAllTrajectories = !this.showAllTrajectories;
@@ -1992,6 +2047,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     Show imported = ShowStore.loadFromPath(path);
                     if (imported != null) {
                         this.show = imported;
+                        WorkspaceState.setFireworkShow(imported);
                         this.selectedShot = 0;
                         this.editorScroll = 0;
                         this.loadOpen = false;
@@ -2008,6 +2064,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     Show loaded = ShowStore.load(this.showFiles.get(index));
                     if (loaded != null) {
                         this.show = loaded;
+                        WorkspaceState.setFireworkShow(loaded);
                         this.selectedShot = 0;
                         this.editorScroll = 0;
                         this.loadOpen = false;
@@ -2318,6 +2375,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 Show stashed = ShowStore.loadStash();
                 if (stashed != null) {
                     this.show = stashed;
+                    WorkspaceState.setFireworkShow(stashed);
                     this.selectedShot = 0;
                     this.editorScroll = 0;
                     status("已恢复暂存");
@@ -2403,7 +2461,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     status("已重置发射点到地面");
                 }
             }
-            case "back" -> client.setScreen(new PanelScreen());
+            case "back" -> WorkspaceState.switchTo(client, WorkspaceState.Kind.PARTICLE);
             case "close" -> this.onClose();
             default -> {
             }
@@ -2835,7 +2893,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return;
         }
         double[] base = ShowRunner.resolveOrigin(client, this.show);
-        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.25, 0xFF88CCFF, 0x4488CCFF, "原点", true);
+        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2, "原点", true);
 
         for (int i = 0; i < this.show.shots.size(); i++) {
             Shot shot = this.show.shots.get(i);
@@ -2846,23 +2904,21 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             if (!sel && !this.showAllTrajectories) {
                 continue;
             }
-            FireworkPreset preset = shot.preset();
-            int rgb = preset == null ? 0xFFFFFF : (preset.color1 & 0xFFFFFF);
             double[] burst = ShowRunner.shotBurstPosition(base, shot);
             double[] launch = ShowRunner.shotLaunchPosition(client, base, shot);
 
-            int lineArgb = sel ? 0xFFFFD84D : (0x66000000 | rgb);
-            GizmoRenderer.drawParabola(launch, burst, lineArgb, sel ? 2.8f : 1.4f, true);
+            int lineArgb = sel ? 0xBBC8A86C : 0x48889CB4;
+            GizmoRenderer.drawParabola(launch, burst, lineArgb, sel ? 1.5f : 1.0f, true);
 
-            double bSize = sel ? 0.36 : 0.20;
-            int bStroke = sel ? 0xFFFFFFFF : (0xCC000000 | rgb);
-            int bFill = (sel ? 0xAA000000 : 0x55000000) | rgb;
+            double bSize = sel ? 0.26 : 0.16;
+            int bStroke = sel ? 0xFFD49764 : 0x668C9EB2;
+            int bFill = sel ? 0x55D49764 : 0x228C9EB2;
             GizmoRenderer.drawMarker(new Vec3(burst[0], burst[1], burst[2]), bSize, bStroke, bFill,
                     sel ? ("#" + (i + 1) + " 爆") : null, true);
 
-            double lSize = sel ? 0.30 : 0.16;
-            int lStroke = sel ? 0xFF34E5FF : 0xAA34E5FF;
-            int lFill = sel ? 0x9934E5FF : 0x4434E5FF;
+            double lSize = sel ? 0.22 : 0.13;
+            int lStroke = sel ? 0xFF6FA3B5 : 0x557A93A6;
+            int lFill = sel ? 0x556FA3B5 : 0x207A93A6;
             GizmoRenderer.drawMarker(new Vec3(launch[0], launch[1], launch[2]), lSize, lStroke, lFill,
                     sel ? ("#" + (i + 1) + (shot.customLaunch ? " 射" : " 地")) : null, true);
         }

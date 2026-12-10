@@ -3,6 +3,8 @@
 package com.particlepanel.viewport;
 
 import com.particlepanel.ui.Ui;
+import com.particlepanel.ui.UiThemeConfig;
+import com.particlepanel.ui.UiThemePreset;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -426,6 +428,7 @@ public final class ViewportController {
         if (vp[2] < 80 || vp[3] < 40) {
             return;
         }
+        UiThemeConfig cfg = UiThemeConfig.get();
         if (this.draggingGizmo || this.modalGrab) {
             String axisTag = switch (this.activeHandle) {
                 case AXIS_X -> "X";
@@ -440,19 +443,25 @@ public final class ViewportController {
             String altTag = isAltDown(client) ? " [Alt单点]" : "";
             String txt = (this.modalGrab ? "抓起 " : "拖拽 ") + axisTag + snapTag + altTag
                     + "  Δ(" + Ui.fmt(this.lastDx, 2) + ", " + Ui.fmt(this.lastDy, 2) + ", " + Ui.fmt(this.lastDz, 2) + ")";
-            int tw = font.width(txt) + 12;
+            int tw = font.width(txt) + 10;
             int tx = vp[0] + (vp[2] - tw) / 2;
-            int ty = vp[1] + 6;
-            Ui.frame(g, tx, ty, tw, 15, 0xD8121722, Ui.ACCENT2);
-            Ui.text(g, font, txt, tx + 6, ty + 3, 0xFFFFFFFF);
+            int ty = vp[1] + 5;
+            Ui.roundedFrame(g, tx, ty, tw, 13, Math.min(3, cfg.radius()), cfg.panelBgElevated(), cfg.accent());
+            Ui.text(g, font, txt, tx + 5, ty + 2, 0xFFFFFFFF);
         }
-        String hint = targetModeLabel + "  |  中键旋转 · Shift+中键平移 · 滚轮缩放 · 右键+WASD飞行 · G抓起(X/Y/Z) · F聚焦 · Tab隐藏UI";
-        String fitted = Ui.fit(font, hint, Math.max(40, vp[2] - 12));
-        int hw = font.width(fitted) + 10;
-        int hx = vp[0] + (vp[2] - hw) / 2;
-        int hy = vp[1] + vp[3] - 16;
-        g.fill(hx, hy, hx + hw, hy + 13, 0x880D1119);
-        Ui.text(g, font, fitted, hx + 5, hy + 2, 0xFFD0DCF0);
+        boolean showStatus = cfg.active() != UiThemePreset.AXIOM || cfg.current().axiomStatusBar;
+        if (!showStatus) {
+            return;
+        }
+        String hint = targetModeLabel + "  |  中键旋转 · Shift+中键平移 · 滚轮缩放 · 右键+WASD飞 · G抓起 · F聚焦 · Tab隐UI";
+        String fitted = Ui.fit(font, hint, Math.max(40, vp[2] - 10));
+        int sy = vp[1] + vp[3] - 12;
+        g.fill(vp[0], sy, vp[0] + vp[2], sy + 12, cfg.statusBarBg());
+        g.fill(vp[0], sy, vp[0] + vp[2], sy + 1, cfg.border());
+        int textColor = (cfg.active() == UiThemePreset.VSCODE && cfg.current().vscodeTintedStatusBar)
+                || cfg.active() == UiThemePreset.VS
+                ? 0xFFF2F6FF : cfg.textDim();
+        Ui.text(g, font, fitted, vp[0] + 6, sy + 2, textColor);
     }
 
     public static boolean isAltDown(Minecraft client) {

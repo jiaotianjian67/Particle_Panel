@@ -87,11 +87,12 @@ public class PanelScreen extends Screen implements ViewportScreen {
     private int dialogScroll;
 
     private final ViewportController viewport = new ViewportController(this, new LayerViewportAdapter());
+    private final UiThemeDialog themeDialog = new UiThemeDialog();
     private boolean altOriginMode;
     private boolean collapseLeft;
     private boolean collapseRight;
     private boolean collapseBottom;
-    private int topBarH = 18;
+    private int topBarH = 15;
     private int dockLeftW;
     private int dockRightW;
     private int dockBottomH;
@@ -108,6 +109,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     public PanelScreen() {
         super(Component.literal("粒子面板"));
+        this.scene = WorkspaceState.particleScene();
     }
 
     private static Scene createDefaultScene() {
@@ -174,12 +176,12 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean hasModalDialog() {
-        return this.loadOpen || this.helpOpen;
+        return this.loadOpen || this.helpOpen || this.themeDialog.isOpen();
     }
 
     @Override
     public boolean isTextEditing() {
-        return this.editKey != null;
+        return this.editKey != null || this.themeDialog.isEditingHex();
     }
 
     @Override
@@ -221,6 +223,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
             if (this.helpOpen) {
                 drawHelp(graphics);
             }
+            if (this.themeDialog.isOpen()) {
+                this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
+            }
         } catch (RuntimeException e) {
             if (!reportedDrawFailure) {
                 reportedDrawFailure = true;
@@ -234,50 +239,59 @@ public class PanelScreen extends Screen implements ViewportScreen {
     private static boolean reportedDrawFailure;
 
     private void drawMain(GuiGraphicsExtractor g) {
-        int pad = 3;
-        int topH = 18;
+        UiThemeConfig cfg = Ui.theme();
+        double scale = cfg.scaleFactor();
+        int tileGap = cfg.tileGapPx();
+        int pad = 2;
+        int topH = 15;
         this.topBarH = topH;
         boolean hidden = this.viewport.panelsHidden();
-        this.dockLeftW = hidden || this.collapseLeft ? 0 : Math.min(165, Math.max(115, this.width * 18 / 100));
-        this.dockRightW = hidden || this.collapseRight ? 0 : Math.min(220, Math.max(160, this.width * 24 / 100));
-        this.dockBottomH = hidden || this.collapseBottom ? 0 : Math.min(106, Math.max(88, (int) (this.height * 0.24)));
+        this.dockLeftW = hidden || this.collapseLeft ? 0 : (int) Math.round(Math.min(130, Math.max(96, this.width * 0.14)) * scale);
+        this.dockRightW = hidden || this.collapseRight ? 0 : (int) Math.round(Math.min(172, Math.max(134, this.width * 0.18)) * scale);
+        this.dockBottomH = hidden || this.collapseBottom ? 0 : (int) Math.round(Math.min(78, Math.max(62, this.height * 0.18)) * scale);
 
-        // Top toolbar
-        g.fill(0, 0, this.width, topH, 0xE0141924);
-        g.fill(0, topH - 1, this.width, topH, Ui.BORDER);
-        Ui.textShadow(g, this.font, "粒子面板", pad + 1, 5, Ui.ACCENT);
+        // Sleek Axiom-style top menu bar with two parallel equal-tier workspace tabs
+        g.fill(0, 0, this.width, topH, cfg.topBarBg());
+        g.fill(0, topH - 1, this.width, topH, cfg.border());
 
-        int bx = pad + 48;
-        int nameW = Math.min(96, Math.max(54, this.width / 8));
+        int bx = 2;
+        bx = topTab(g, bx, 2, "粒子系统", "ws:particle", true);
+        bx = topTab(g, bx, 2, "烟花秀", "ws:firework", false);
+        g.fill(bx, 2, bx + 1, topH - 2, cfg.border());
+        bx += 4;
+
+        int nameW = Math.min(78, Math.max(44, this.width / 10));
         boolean editingName = "NAME".equals(this.editKey);
-        drawValueBox(g, bx, 3, nameW, 12, "NAME", editingName ? this.editBuffer : this.scene.name, 0);
-        hot("e:NAME", bx, 3, nameW, 12);
+        drawValueBox(g, bx, 2, nameW, 11, "NAME", editingName ? this.editBuffer : this.scene.name, 0);
+        hot("e:NAME", bx, 2, nameW, 11);
         bx += nameW + 4;
 
+        bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
         boolean altMode = ViewportController.isAltDown(Minecraft.getInstance()) || this.altOriginMode;
-        bx = topPill(g, bx, 3, altMode ? "轴心:原点(Alt)" : "轴心:选中层", "vp:origin", altMode);
-        bx = topPill(g, bx, 3, "聚焦F", "vp:focus", false);
-        bx = topPill(g, bx, 3, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
+        bx = topPill(g, bx, 2, altMode ? "轴:原点(Alt)" : "轴:层", "vp:origin", altMode);
+        bx = topPill(g, bx, 2, "聚焦F", "vp:focus", false);
+        bx = topPill(g, bx, 2, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
 
-        int rightCtrlX = this.width - 66;
-        topPill(g, rightCtrlX, 3, this.collapseLeft ? "+左" : "-左", "vp:cl", !this.collapseLeft);
-        topPill(g, rightCtrlX + 22, 3, this.collapseBottom ? "+下" : "-下", "vp:cb", !this.collapseBottom);
-        topPill(g, rightCtrlX + 44, 3, this.collapseRight ? "+右" : "-右", "vp:cr", !this.collapseRight);
+        int rightCtrlX = this.width - 70;
+        topPill(g, rightCtrlX, 2, this.collapseLeft ? "+左" : "左", "vp:cl", !this.collapseLeft);
+        topPill(g, rightCtrlX + 18, 2, this.collapseBottom ? "+下" : "下", "vp:cb", !this.collapseBottom);
+        topPill(g, rightCtrlX + 36, 2, this.collapseRight ? "+右" : "右", "vp:cr", !this.collapseRight);
+        topPill(g, rightCtrlX + 54, 2, "×", "act:close", false);
 
         String info = this.statusTicks > 0 ? this.status
                 : ("粒子 " + Runner.trackedCount() + "/" + this.scene.totalParticles()
                 + (Runner.isLooping() ? " · 循环" : ""));
-        int infoColor = this.statusTicks > 0 ? Ui.WARN : Ui.TEXT_DIM;
+        int infoColor = this.statusTicks > 0 ? cfg.warn() : cfg.textDim();
         int infoAvail = rightCtrlX - bx - 6;
         if (infoAvail > 24) {
             String infoText = Ui.fit(this.font, info, infoAvail);
-            Ui.text(g, this.font, infoText, rightCtrlX - 4 - this.font.width(infoText), 5, infoColor);
+            Ui.text(g, this.font, infoText, rightCtrlX - 4 - this.font.width(infoText), 4, infoColor);
         }
 
-        int sideH = Math.max(60, this.height - topH - this.dockBottomH);
+        int sideH = Math.max(52, this.height - topH - this.dockBottomH - tileGap);
         if (this.dockLeftW > 0) {
             this.presetAreaW = this.dockLeftW;
-            drawPresetColumn(g, 0, topH, this.dockLeftW, sideH);
+            drawPresetColumn(g, tileGap, topH + tileGap, this.dockLeftW - tileGap, sideH - tileGap);
         } else {
             this.presetAreaW = 0;
             this.presetListH = 0;
@@ -285,43 +299,54 @@ public class PanelScreen extends Screen implements ViewportScreen {
         if (this.dockRightW > 0) {
             this.paramAreaX = this.width - this.dockRightW;
             this.paramAreaW = this.dockRightW;
-            drawParamColumn(g, this.paramAreaX, topH, this.dockRightW, sideH);
+            drawParamColumn(g, this.paramAreaX, topH + tileGap, this.dockRightW - tileGap, sideH - tileGap);
         } else {
             this.paramAreaW = 0;
             this.paramAreaH = 0;
         }
         if (this.dockBottomH > 0) {
             int by = this.height - this.dockBottomH;
-            int footerH = 34;
-            int layersH = Math.max(46, this.dockBottomH - footerH - 2);
-            g.fill(0, by, this.width, this.height, 0xDF131722);
-            drawLayerColumn(g, 0, by, this.width, layersH);
+            int footerH = 29;
+            int layersH = Math.max(30, this.dockBottomH - footerH - tileGap);
+            drawLayerColumn(g, tileGap, by, this.width - tileGap * 2, layersH);
             int fy = this.height - footerH;
-            g.fill(0, fy, this.width, this.height, 0xEB151A25);
-            g.fill(0, fy, this.width, fy + 1, Ui.BORDER);
-            drawFooter(g, pad, fy + 2, this.width - pad * 2, footerH - 4);
+            Ui.roundedFill(g, 0, fy, this.width, footerH, 0, cfg.topBarBg());
+            g.fill(0, fy, this.width, fy + 1, cfg.border());
+            drawFooter(g, pad, fy + 2, this.width - pad * 2, footerH - 3);
         } else {
             this.layerListH = 0;
         }
     }
 
+    private int topTab(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
+        UiThemeConfig cfg = Ui.theme();
+        int w = this.font.width(label) + 10;
+        boolean hov = isHover(x, y, w, 11);
+        int fill = active ? cfg.headerBg(true) : (hov ? cfg.btnFill(true, true) : 0x00000000);
+        int border = active ? cfg.accent() : (hov ? cfg.borderHover() : cfg.border());
+        Ui.roundedFrame(g, x, y, w, 11, Math.min(2, cfg.radius()), fill, border);
+        Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : cfg.textDim());
+        hot(id, x, y, w, 11);
+        return x + w + 2;
+    }
+
     private int topPill(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
-        int w = this.font.width(label) + 8;
-        boolean hov = isHover(x, y, w, 12);
-        Ui.frame(g, x, y, w, 12, active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN), active ? Ui.ACCENT : Ui.BORDER);
-        Ui.text(g, this.font, label, x + 4, y + 2, active ? 0xFFFFFFFF : Ui.TEXT);
-        hot(id, x, y, w, 12);
+        int w = this.font.width(label) + 6;
+        boolean hov = isHover(x, y, w, 11);
+        Ui.button(g, this.font, x, y, w, 11, label, hov, true, active);
+        hot(id, x, y, w, 11);
         return x + w + 2;
     }
 
     private void drawPresetColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "预设库", x + 4, y + 3, Ui.ACCENT2);
+        UiThemeConfig cfg = Ui.theme();
+        Ui.dockPanel(g, x, y, w, h, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "预设库", true);
         int listY = y + 14;
-        int listH = h - 16;
+        int listH = h - 15;
         this.presetListY = listY;
         this.presetListH = listH;
-        int rowH = 13;
+        int rowH = 11;
         int total = PresetKind.values().length * rowH;
         this.maxPresetScroll = Math.max(0, total - listH);
         if (this.presetScroll > this.maxPresetScroll) {
@@ -331,13 +356,13 @@ public class PanelScreen extends Screen implements ViewportScreen {
         int ry = listY - this.presetScroll;
         for (PresetKind kind : PresetKind.values()) {
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hovered = visible && isHover(x + 1, ry, w - 8, rowH - 1) && inList();
+            boolean hovered = visible && isHover(x + 1, ry, w - 5, rowH - 1) && inList();
             if (hovered) {
-                g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, 0x553F6E8E);
+                g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, cfg.rowHoverFill());
             }
             if (visible) {
-                Ui.text(g, this.font, Ui.fit(this.font, kind.zh, w - 20), x + 4, ry + 2, hovered ? 0xFFFFFFFF : Ui.TEXT);
-                Ui.text(g, this.font, "+", x + w - 10, ry + 2, hovered ? Ui.OK : Ui.TEXT_DIM);
+                Ui.text(g, this.font, Ui.fit(this.font, kind.zh, w - 18), x + 4, ry + 1, hovered ? 0xFFFFFFFF : cfg.text());
+                Ui.text(g, this.font, "+", x + w - 9, ry + 1, hovered ? cfg.ok() : cfg.textDim());
                 hot("preset:" + kind.ordinal(), x + 1, ry, w - 2, rowH - 1);
             }
             ry += rowH;
@@ -347,23 +372,24 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     private void drawLayerColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "组合层 " + this.scene.layers.size(), x + 4, y + 3, Ui.ACCENT2);
+        UiThemeConfig cfg = Ui.theme();
+        Ui.dockPanel(g, x, y, w, h, false);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "组合层 " + this.scene.layers.size(), false);
 
         boolean has = layerOrNull() != null;
         int opX = x + 64;
-        button(g, opX, y + 1, 26, 11, "复制", has, "layer:dup");
-        button(g, opX + 28, y + 1, 26, 11, "删除", has, "layer:del");
-        button(g, opX + 56, y + 1, 26, 11, "上移", has, "layer:up");
-        button(g, opX + 84, y + 1, 26, 11, "下移", has, "layer:down");
+        button(g, opX, y + 1, 24, 11, "复制", has, "layer:dup");
+        button(g, opX + 26, y + 1, 24, 11, "删除", has, "layer:del");
+        button(g, opX + 52, y + 1, 24, 11, "上移", has, "layer:up");
+        button(g, opX + 78, y + 1, 24, 11, "下移", has, "layer:down");
 
         int listY = y + 14;
-        int listH = Math.max(18, h - 16);
+        int listH = Math.max(16, h - 15);
         this.layerListY = listY;
         this.layerListH = listH;
-        int cardW = 104;
-        int cardH = 16;
-        int cols = Math.max(1, (w - 10) / (cardW + 3));
+        int cardW = 92;
+        int cardH = 14;
+        int cols = Math.max(1, (w - 8) / (cardW + 3));
         int rowCount = (this.scene.layers.size() + cols - 1) / cols;
         int total = rowCount * (cardH + 2);
         this.maxLayerScroll = Math.max(0, total - listH);
@@ -383,20 +409,20 @@ public class PanelScreen extends Screen implements ViewportScreen {
             }
             boolean hovered = isHover(rx, ry, cardW, cardH) && inLayerList();
             boolean sel = i == this.selected;
-            Ui.frame(g, rx, ry, cardW, cardH,
-                    sel ? 0x663F6E8E : (hovered ? 0x443F6E8E : 0xCC161B26),
-                    sel ? Ui.ACCENT : Ui.BORDER);
-            int box = 9;
+            Ui.roundedFrame(g, rx, ry, cardW, cardH, Math.min(2, cfg.radius()),
+                    sel ? cfg.rowSelectedFill() : (hovered ? cfg.rowHoverFill() : cfg.panelBgElevated()),
+                    sel ? cfg.accent() : cfg.border());
+            int box = 8;
             int bx = rx + 3;
             int by = ry + 3;
-            g.fill(bx, by, bx + box, by + box, layer.enabled ? Ui.OK : 0xFF2A3142);
-            g.fill(bx + 1, by + 1, bx + box - 1, by + box - 1, layer.enabled ? 0xFF18301F : 0xFF1A1F2B);
+            g.fill(bx, by, bx + box, by + box, layer.enabled ? cfg.ok() : cfg.border());
+            g.fill(bx + 1, by + 1, bx + box - 1, by + box - 1, layer.enabled ? 0xFF18301F : cfg.inputBg(false));
             if (layer.enabled) {
-                g.fill(bx + 2, by + 2, bx + box - 2, by + box - 2, Ui.OK);
+                g.fill(bx + 2, by + 2, bx + box - 2, by + box - 2, cfg.ok());
             }
-            String label = (i + 1) + ". " + layer.preset.zh;
-            Ui.text(g, this.font, Ui.fit(this.font, label, cardW - box - 9), bx + box + 3, ry + 4,
-                    layer.enabled ? Ui.TEXT : 0xFF6A7286);
+            String label = (i + 1) + "." + layer.preset.zh;
+            Ui.text(g, this.font, Ui.fit(this.font, label, cardW - box - 8), bx + box + 3, ry + 3,
+                    layer.enabled ? cfg.text() : cfg.textDim());
             hot("layer:sel:" + i, rx, ry, cardW, cardH);
             hot("layer:ena:" + i, bx, by, box, box);
         }
@@ -405,16 +431,17 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     private void drawParamColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
+        UiThemeConfig cfg = Ui.theme();
+        Ui.dockPanel(g, x, y, w, h, false);
         Layer layer = layerOrNull();
-        String title = layer == null ? "参数 · 未选择" : "参数 · 第 " + (this.selected + 1) + " 层 · " + layer.preset.zh;
-        Ui.text(g, this.font, Ui.fit(this.font, title, w - 8), x + 4, y + 3, Ui.ACCENT2);
+        String title = layer == null ? "参数 · 未选择" : "参数 · 层" + (this.selected + 1) + " · " + layer.preset.zh;
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, title, true);
         int listY = y + 14;
-        int listH = h - 16;
+        int listH = h - 15;
         this.paramAreaY = listY;
         this.paramAreaH = listH;
         if (layer == null) {
-            Ui.text(g, this.font, "点击左侧预设添加一层", x + 6, listY + 4, Ui.TEXT_DIM);
+            Ui.text(g, this.font, "点击左侧预设添加一层", x + 6, listY + 4, cfg.textDim());
             this.maxParamScroll = 0;
             return;
         }
@@ -475,8 +502,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     private int section(GuiGraphicsExtractor g, int x, int y, int w, String title) {
         if (y + 10 > this.paramAreaY - 20 && y < this.paramAreaY + this.paramAreaH + 20) {
-            g.fill(x, y + 5, x + w, y + 6, 0x334A5C80);
-            Ui.text(g, this.font, title, x, y, 0xFF7FA6C8);
+            Ui.sectionHeader(g, this.font, x, y, w, 10, title);
         }
         return y + 11;
     }
@@ -561,45 +587,40 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     private void drawValueBox(GuiGraphicsExtractor g, int x, int y, int w, int h, String field, String text, int leftPad) {
+        UiThemeConfig cfg = Ui.theme();
         boolean editing = field.equals(this.editKey);
-        g.fill(x, y, x + w, y + h, editing ? 0xFF102030 : 0xFF1A1F2B);
-        g.fill(x, y, x + w, y + 1, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x, y + h - 1, x + w, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x, y, x + 1, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x + w - 1, y, x + w, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
+        Ui.roundedFrame(g, x, y, w, h, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         String fitted = Ui.fit(this.font, text, w - 4 - leftPad);
         if (editing && this.editSelectAll && !fitted.isEmpty()) {
-            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, 0x664F86B8);
+            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, cfg.rowSelectedFill());
         }
-        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : Ui.TEXT);
+        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : cfg.text());
         if (editing && !this.editSelectAll) {
             int caretX = x + 2 + leftPad + this.font.width(text.substring(0, Math.min(this.editCursor, text.length())));
-            g.fill(caretX, y + 2, caretX + 1, y + h - 2, Ui.ACCENT);
+            g.fill(caretX, y + 2, caretX + 1, y + h - 2, cfg.accent());
         }
     }
 
     private void drawFooter(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        int rowH = 15;
+        UiThemeConfig cfg = Ui.theme();
+        int rowH = 13;
         // origin row
         int oy = y;
-        Ui.text(g, this.font, "原点", x, oy + 3, Ui.TEXT_DIM);
-        int bx = x + 24;
-        int bw = 40;
+        Ui.text(g, this.font, "原点", x, oy + 2, cfg.textDim());
+        int bx = x + 22;
+        int bw = 36;
         for (OriginMode mode : OriginMode.values()) {
             boolean active = this.scene.originMode == mode;
-            boolean hov = isHover(bx, oy, bw, 13);
-            int fill = active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN);
-            Ui.frame(g, bx, oy, bw, 13, fill, active ? Ui.ACCENT : Ui.BORDER);
-            String label = mode.zh;
-            Ui.text(g, this.font, label, bx + (bw - this.font.width(label)) / 2, oy + 2, active ? 0xFFFFFFFF : Ui.TEXT_DIM);
-            hot("origin:" + mode.name(), bx, oy, bw, 13);
-            bx += bw + 3;
+            boolean hov = isHover(bx, oy, bw, 11);
+            Ui.button(g, this.font, bx, oy, bw, 11, mode.zh, hov, true, active);
+            hot("origin:" + mode.name(), bx, oy, bw, 11);
+            bx += bw + 2;
         }
         if (this.scene.originMode == OriginMode.MANUAL) {
-            bx += 6;
-            bx = manualField(g, bx, oy, "X", "M_X", this.scene.manualX, 34);
-            bx = manualField(g, bx, oy, "Y", "M_Y", this.scene.manualY, 34);
-            bx = manualField(g, bx, oy, "Z", "M_Z", this.scene.manualZ, 34);
+            bx += 4;
+            bx = manualField(g, bx, oy, "X", "M_X", this.scene.manualX, 32);
+            bx = manualField(g, bx, oy, "Y", "M_Y", this.scene.manualY, 32);
+            bx = manualField(g, bx, oy, "Z", "M_Z", this.scene.manualZ, 32);
         } else {
             String hint = switch (this.scene.originMode) {
                 case PLAYER -> "眼睛前方 2.6 格";
@@ -607,45 +628,45 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 case CROSSHAIR -> "取准星命中点";
                 default -> "";
             };
-            Ui.text(g, this.font, hint, bx + 4, oy + 3, Ui.TEXT_DIM);
+            Ui.text(g, this.font, hint, bx + 4, oy + 2, cfg.textDim());
         }
 
-        // action row
+        // action row (parallel workspace: fireworks tab lives in top bar, no subordinate link here)
         int ay = y + rowH;
         int abx = x;
-        abx = actionButton(g, abx, ay, 40, "生成", "act:spawn", Ui.OK);
-        abx = actionButton(g, abx, ay, 40, Runner.isLooping() ? "循环中" : "循环", "act:loop", Runner.isLooping() ? Ui.ACCENT : Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "停止", "act:stop", Ui.WARN);
-        abx = actionButton(g, abx, ay, 36, "清空", "act:clear", Ui.ERR);
-        abx = actionButton(g, abx, ay, 36, "保存", "act:save", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "读取", "act:load", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 46, "烟花秀", "act:fireworks", Ui.ACCENT2);
-        abx = actionButton(g, abx, ay, 36, "帮助", "act:help", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "关闭", "act:close", Ui.TEXT);
+        abx = actionButton(g, abx, ay, 36, "生成", "act:spawn", cfg.ok());
+        abx = actionButton(g, abx, ay, 38, Runner.isLooping() ? "循环中" : "循环", "act:loop", Runner.isLooping() ? cfg.accent() : cfg.text());
+        abx = actionButton(g, abx, ay, 32, "停止", "act:stop", cfg.warn());
+        abx = actionButton(g, abx, ay, 32, "清空", "act:clear", cfg.err());
+        abx = actionButton(g, abx, ay, 32, "保存", "act:save", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "读取", "act:load", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "帮助", "act:help", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "关闭", "act:close", cfg.text());
 
-        Ui.text(g, this.font, "间隔", x + w - 66, ay + 3, Ui.TEXT_DIM);
-        int vx = x + w - 34;
-        int vw = 34;
+        Ui.text(g, this.font, "间隔", x + w - 58, ay + 2, cfg.textDim());
+        int vx = x + w - 32;
+        int vw = 32;
         boolean editing = "LOOP".equals(this.editKey);
-        drawValueBox(g, vx, ay, vw, 13, "LOOP", editing ? this.editBuffer : Integer.toString(this.scene.loopInterval), 0);
-        hot("e:LOOP", vx, ay, vw, 13);
+        drawValueBox(g, vx, ay, vw, 11, "LOOP", editing ? this.editBuffer : Integer.toString(this.scene.loopInterval), 0);
+        hot("e:LOOP", vx, ay, vw, 11);
     }
 
     private int manualField(GuiGraphicsExtractor g, int x, int y, String label, String field, double value, int w) {
-        Ui.text(g, this.font, label, x, y + 3, Ui.TEXT_DIM);
+        Ui.text(g, this.font, label, x, y + 2, Ui.theme().textDim());
         int vx = x + 9;
         boolean editing = field.equals(this.editKey);
-        drawValueBox(g, vx, y, w, 13, field, editing ? this.editBuffer : Ui.fmt(value, 1), 0);
-        hot("e:" + field, vx, y, w, 13);
+        drawValueBox(g, vx, y, w, 11, field, editing ? this.editBuffer : Ui.fmt(value, 1), 0);
+        hot("e:" + field, vx, y, w, 11);
         return vx + w + 4;
     }
 
     private int actionButton(GuiGraphicsExtractor g, int x, int y, int w, String label, String id, int color) {
-        boolean hov = isHover(x, y, w, 15);
-        Ui.frame(g, x, y, w, 15, hov ? Ui.BTN_HOVER : Ui.BTN, hov ? Ui.ACCENT : Ui.BORDER);
-        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 3, color);
-        hot(id, x, y, w, 15);
-        return x + w + 4;
+        UiThemeConfig cfg = Ui.theme();
+        boolean hov = isHover(x, y, w, 12);
+        Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), cfg.btnFill(hov, true), hov ? cfg.accent() : cfg.border());
+        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 2, color);
+        hot(id, x, y, w, 12);
+        return x + w + 3;
     }
 
     private void drawScrollBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int scroll, int maxScroll, int total) {
@@ -738,6 +759,22 @@ public class PanelScreen extends Screen implements ViewportScreen {
         double mx = event.x();
         double my = event.y();
         Minecraft client = Minecraft.getInstance();
+        if (this.themeDialog.isOpen()) {
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("theme:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            return true;
+        }
         if (!hasModalDialog() && this.viewport.mouseClicked(client, event, this.width, this.height)) {
             if (this.editKey != null) {
                 commitEdit();
@@ -788,7 +825,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.dialogScroll = Math.max(0, this.dialogScroll - delta);
             return true;
         }
-        if (this.helpOpen) {
+        if (this.helpOpen || this.themeDialog.isOpen()) {
             return true;
         }
         if (this.mouseInPreset()) {
@@ -812,6 +849,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
+        if (this.themeDialog.keyPressed(event)) {
+            return true;
+        }
         if (this.editKey != null) {
             switch (key) {
                 case KEY_ESC -> {
@@ -868,6 +908,11 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 }
             }
         }
+        if (!hasModalDialog() && !this.viewport.isInteracting() && ParticlePanelClient.matchesOpenKey(event)) {
+            ParticlePanelClient.markClosedByKey();
+            this.onClose();
+            return true;
+        }
         if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
             return true;
         }
@@ -894,6 +939,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (this.themeDialog.charTyped(event)) {
+            return true;
+        }
         if (this.editKey != null) {
             char c = (char) event.codepoint();
             if (isAllowedChar(c) && this.editBuffer.length() < 24) {
@@ -920,8 +968,25 @@ public class PanelScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     private void action(String id) {
+        if (this.themeDialog.handleAction(id)) {
+            return;
+        }
+        if (id.startsWith("ws:")) {
+            Minecraft client = Minecraft.getInstance();
+            if (id.equals("ws:firework")) {
+                WorkspaceState.switchTo(client, WorkspaceState.Kind.FIREWORK);
+            }
+            return;
+        }
         if (id.startsWith("vp:")) {
             switch (id.substring(3)) {
+                case "theme" -> {
+                    if (this.themeDialog.isOpen()) {
+                        this.themeDialog.close();
+                    } else {
+                        this.themeDialog.open();
+                    }
+                }
                 case "origin" -> this.altOriginMode = !this.altOriginMode;
                 case "focus" -> EditorCamera.focusOn(new LayerViewportAdapter().focusTarget());
                 case "tab" -> this.viewport.togglePanelsHidden();
@@ -943,6 +1008,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                     Scene loaded = SceneStore.load(this.sceneFiles.get(index));
                     if (loaded != null) {
                         this.scene = loaded;
+                        WorkspaceState.setParticleScene(loaded);
                         this.selected = 0;
                         this.paramScroll = 0;
                         this.layerScroll = 0;
@@ -1137,7 +1203,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 com.particlepanel.ui.TutorialState.markSeen();
                 net.minecraft.client.Minecraft.getInstance().setScreen(new com.particlepanel.ui.TutorialScreen());
             }
-            case "fireworks" -> client.setScreen(new FireworkScreen());
+            case "fireworks" -> WorkspaceState.switchTo(client, WorkspaceState.Kind.FIREWORK);
             case "close" -> this.onClose();
             default -> {
             }
@@ -1439,7 +1505,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
             return;
         }
         double[] base = Runner.resolveOrigin(client, this.scene);
-        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.22, 0xFF88CCFF, 0x4488CCFF, "场景原点", true);
+        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2, "场景原点", true);
 
         for (int i = 0; i < this.scene.layers.size(); i++) {
             Layer layer = this.scene.layers.get(i);
@@ -1448,10 +1514,10 @@ public class PanelScreen extends Screen implements ViewportScreen {
             }
             boolean sel = i == this.selected;
             Vec3 center = new Vec3(base[0] + layer.offX, base[1] + layer.offY, base[2] + layer.offZ);
-            GizmoRenderer.drawMarker(center, sel ? 0.28 : 0.16,
-                    sel ? 0xFFFFFFFF : 0xAA66CCFF, sel ? 0x9933AAFF : 0x4433AAFF,
+            GizmoRenderer.drawMarker(center, sel ? 0.24 : 0.14,
+                    sel ? 0xFFDCE5F2 : 0x887B92AD, sel ? 0x665B7FA6 : 0x265B7FA6,
                     sel ? ("层" + (i + 1) + ":" + layer.preset.zh) : null, true);
-            GizmoRenderer.drawCircleXZ(center, layer.scale, sel ? 0xCCFFCC44 : 0x5588CCFF, sel ? 2.0f : 1.2f);
+            GizmoRenderer.drawCircleXZ(center, layer.scale, sel ? 0x99C8A86C : 0x447B92AD, sel ? 1.4f : 1.0f);
         }
 
         boolean alt = ViewportController.isAltDown(client) || this.altOriginMode;

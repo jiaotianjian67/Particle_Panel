@@ -17,6 +17,15 @@
 - 版本号改两处：`build.sh` 的 `VERSION` + `src/main/resources/fabric.mod.json` 的 `version`。
 - 发布前跑 `both` 回归，确认 `[AUTOTEST] fw validate -> ok=634 bad=0 total=634`。
 
+## 新版本开发与发布流程（必须遵守）
+
+每次用户提出开发新版本（或 Beta 迭代）时，按以下顺序推进，**禁止未测试确认就直接 push 或发布 Release**：
+
+1. **开发与构建校验**：在用户指定的分支/版本基线上完成开发，运行 `./build.sh` 编译并跑通 `both`（及对应专项）回归测试。
+2. **先同步本地启动器**：将新生成的 `dist/particlepanel-<VERSION>.jar` 同步至用户本地启动器 `E:\.minecraft\versions\PWT&TACS\mods\`（同步前移除旧的 `particlepanel-*.jar` 避免重复制造 Mod 冲突），校验 SHA256 一致。
+3. **`grill-me` 与实测迭代**：邀请用户进入游戏实测并持续开展 `grill-me` / 意见反馈；每轮修改后重新 `./build.sh` 并同步启动器，**直到用户明确回复确认 OK**。
+4. **确认后自动推送与发布**：用户确认 OK 后，自动按照要求的版本号、分支与标签树位置（version tree）commit、push 到 GitHub 对应分支与 tag，并创建对应的 GitHub Release / Pre-release（附带 `.jar` 与 `SHA256SUMS.txt`）。
+
 ## 最短命令
 
 ```bash

@@ -41,6 +41,10 @@ public final class EditorCamera {
     private static boolean keyUp;
     private static boolean keyDown;
 
+    private static boolean savedHideGui;
+    private static boolean hasSavedHideGui;
+    private static boolean switchingScreens;
+
     private EditorCamera() {
     }
 
@@ -76,7 +80,22 @@ public final class EditorCamera {
         return new Vec3(focusX, focusY, focusZ);
     }
 
+    public static void prepareScreenSwitch() {
+        if (active) {
+            switchingScreens = true;
+        }
+    }
+
     public static void activate(Minecraft client, Vec3 initialFocus) {
+        if (switchingScreens && active) {
+            switchingScreens = false;
+            lastFrameNanos = System.nanoTime();
+            if (client != null && client.options != null) {
+                client.options.hideGui = true;
+            }
+            return;
+        }
+        switchingScreens = false;
         clearKeys();
         velX = 0;
         velY = 0;
@@ -86,6 +105,10 @@ public final class EditorCamera {
         if (client == null || client.player == null) {
             active = false;
             return;
+        }
+        if (!hasSavedHideGui && client.options != null) {
+            savedHideGui = client.options.hideGui;
+            hasSavedHideGui = true;
         }
         Vec3 eye = client.player.getEyePosition();
         Vec3 lookDir = client.player.getLookAngle().normalize();
@@ -122,15 +145,26 @@ public final class EditorCamera {
         orbitDist = Math.max(2.5, Math.min(220.0, camPos.distanceTo(focusTarget)));
         targetOrbitDist = orbitDist;
         active = true;
+        if (client.options != null) {
+            client.options.hideGui = true;
+        }
     }
 
     public static void deactivate() {
+        if (switchingScreens) {
+            return;
+        }
         active = false;
         focusSmoothing = false;
         velX = 0;
         velY = 0;
         velZ = 0;
         clearKeys();
+        Minecraft client = Minecraft.getInstance();
+        if (hasSavedHideGui && client != null && client.options != null) {
+            client.options.hideGui = savedHideGui;
+            hasSavedHideGui = false;
+        }
     }
 
     public static void clearKeys() {
@@ -357,8 +391,12 @@ public final class EditorCamera {
         if (!active) {
             return;
         }
-        if (client == null || client.level == null || !(client.screen instanceof ViewportScreen)) {
+        if (client == null || client.level == null || (!(client.screen instanceof ViewportScreen) && !switchingScreens)) {
             deactivate();
+            return;
+        }
+        if (client.options != null && !client.options.hideGui) {
+            client.options.hideGui = true;
         }
     }
 
