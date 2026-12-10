@@ -50,7 +50,7 @@
 
 ### 📦 最新版本下載
 
-- **GitHub Releases 下載頁**：👉 **[ParticlePanel Releases（最新正式版 v1.6.0+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases 下載頁**：👉 **[ParticlePanel Releases（最新正式版 v1.7.1+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - 每次發佈提供以下檔案：
   - `particlepanel-<版本>+26.1.2.jar` — 模組本體（客戶端 + 伺服器端通用）
   - `SHA256SUMS.txt` — 校驗和檔案
@@ -69,7 +69,7 @@
 1. 下載並放入 `mods/` 目錄：
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.6.0+26.1.2.jar`（來自本倉庫 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
+   - `particlepanel-1.7.1+26.1.2.jar`（來自本倉庫 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
 2. **單人遊玩**：直接啟動 Minecraft `26.1.2` Fabric 客戶端即可。
 3. **多人伺服器復刻**（`environment: "*"`）：
    - 僅自己預覽粒子：只裝客戶端即可；
@@ -115,6 +115,12 @@
 <a id="features"></a>
 
 ## ✨ 核心特色
+
+### 0. 🖥️ Axiom 風格 3D 視口工作區 & 主題動效體系（`v1.7.1`）
+- **四邊停靠即時視口**：左素材庫、右參數面板、下時間軸、中央 100% 透明即時 3D 遊戲世界，粒子面板與煙火秀在頂部標籤欄並列共用同一視口，支援 `Tab` 隱藏全 UI / 手持物品 / 第三方 HUD（退出完整還原）及任意子介面按開啟鍵（預設 `P`）一鍵退出。
+- **自由編輯器相機 & 啞光 3D Gizmo**：從玩家目前眼位零跳變接管相機（相容 Voxy 等遠景 LOD），支援 Orbit/Pan/Fly/Focus/Modal Grab 與煙火發射/爆炸點拋物線編輯（預設移動整體、`Alt` 單點、`Ctrl` 0.5 格吸附）。
+- **5 套自訂主題 & SDF 抗鋸齒圓角**：內建 `Axiom`（預設）、`VS`、`VS Code`、`Google`、`Win磁貼` 主題，支援透明度/圓角/字號（`100%` 基準）滑桿與右側 2D HSV 取色器；採用 4× 超取樣解析 SDF 同心圓角與零閃爍 Unicode 碼點高清字體引擎（36 項字體下拉抽屜 + 墨跡光學置中）。
+- **即時 3D 互動預設圖庫**：粒子系統與煙火秀雙圖庫支援左鍵拖曳 3D 旋轉視角、雙擊重設、即時 3D 迷你座標軸、試放預覽與一鍵加入。
 
 ### 1. 🎆 煙火秀編輯器（634 個預設）
 - **龐大預設庫**：**59 個煙火家族** × 2~5 種配色 = **194 個常規預設**，外加 **22 個節日** × 20 個節日專屬預設 = **440 個節日預設**，總計 **634 個預設**。
@@ -212,6 +218,7 @@
 
 ## 📋 版本更新日誌
 
+- **v1.7.1**：**視覺優化與 UI/動效重製正式版**——上線 Axiom 風格 3D 視口工作區、脫離玩家自由相機（Voxy 零跳變）、啞光 3D 座標軸與發射/爆炸點拋物線編輯；新增 5 套可自訂主題（`Axiom` 預設 / `VS` / `VS Code` / `Google` / `Win磁貼`）、透明度/圓角/字號滑桿與 2D HSV 取色器；引入 4× 超取樣解析 SDF 同心圓角、零閃爍 Unicode 高清系統字體（36 項抽屜 + 光學垂直置中）、粒子與煙火雙 3D 互動預設圖庫，以及完整 HUD/手持物隱藏與多層級 `P` 鍵直關。
 - **v1.6.0**：全面提亮（同色系拉滿亮度、主星幾乎不衰減、閃爍最低保留 55%）；星點速度/色彩與文字點陣加入柏林雜訊擾動；平面圖案改為輕微弧面；AI 編排時間/時長/升空/散布全隨機；匯出目錄支援「瀏覽…」選擇器；修復 `Shot.copy()` 複製 `effects`。
 
 <details>
