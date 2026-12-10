@@ -29,6 +29,7 @@
    - 将特性/修复分支推送到 GitHub，提交 **Pull Request 合回目标分支**（如 `beta/1.7`，正文写明 `Closes #<issue>` 以在合并时自动关闭对应 Issue），合并后按照版本树打 annotated tag 并推送；
    - 创建对应的 GitHub Release / Pre-release（附带 `.jar` 与 `SHA256SUMS.txt`），**每次推送新版本**（含 Beta / Pre-release / 正式版）都必须配上清晰完整的**更新/修复说明**（Release Notes，涵盖新增功能、Bug 修复与视觉/性能改动）；
    - 开发测试期间持续维护长期 **`beta/1.7 -> main` Draft PR** 汇总整个 `1.7.x` 视觉/UI 重制；**每次发布稳定版本**时，将该 Draft PR 转为正式 PR 合入 `main`，并同步更新 `README.md`（含多语言说明）到最新稳定版本（Beta / Pre-release 不覆盖稳定版主页说明）。
+- **中文撰写规范**：所有 GitHub **Issue（标题、正文、评论）、Pull Request（标题、正文）与 Milestone 描述**必须统一使用**中文**撰写（代码标识符、分支名、命令与版本号等专有名词可保留英文）；**Release Notes** 统一遵循 `v1.7.x` 风格（以中文为主，可附英文对照）。
 
 ## 最短命令
 
