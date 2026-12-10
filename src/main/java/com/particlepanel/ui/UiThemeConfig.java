@@ -4,12 +4,17 @@ package com.particlepanel.ui;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
@@ -78,11 +83,14 @@ public final class UiThemeConfig {
 
     private static final class PersistModel {
         String activePreset = UiThemePreset.AXIOM.name();
+        String fontFamily = "SYSTEM";
         Map<String, StyleSettings> presets = new LinkedHashMap<>();
     }
 
     private UiThemePreset activePreset = UiThemePreset.AXIOM;
+    private String fontFamily = "SYSTEM";
     private final Map<UiThemePreset, StyleSettings> settings = new LinkedHashMap<>();
+    private static List<String> cachedAvailableFonts;
 
     private UiThemeConfig() {
         for (UiThemePreset p : UiThemePreset.values()) {
@@ -100,6 +108,63 @@ public final class UiThemeConfig {
 
     public UiThemePreset active() {
         return this.activePreset;
+    }
+
+    public String fontFamily() {
+        return this.fontFamily == null || this.fontFamily.isBlank() ? "SYSTEM" : this.fontFamily;
+    }
+
+    public void setFontFamily(String family) {
+        this.fontFamily = (family == null || family.isBlank()) ? "SYSTEM" : family;
+        save();
+    }
+
+    public static List<String> availableFonts() {
+        if (cachedAvailableFonts != null) {
+            return cachedAvailableFonts;
+        }
+        List<String> list = new ArrayList<>();
+        list.add("SYSTEM");
+        try {
+            String[] names = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+            Set<String> installed = new HashSet<>();
+            for (String n : names) {
+                installed.add(n);
+            }
+            String[] preferred = {
+                    "Microsoft YaHei UI", "Microsoft YaHei", "DengXian", "SimHei", "SimSun",
+                    "KaiTi", "FangSong", "Segoe UI", "Consolas", "Arial",
+                    "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC"
+            };
+            for (String p : preferred) {
+                if (installed.contains(p) && !list.contains(p)) {
+                    list.add(p);
+                }
+            }
+            for (String n : names) {
+                if (list.size() >= 18) {
+                    break;
+                }
+                if (!n.startsWith("@") && !n.contains("Emoji") && !n.contains("Symbol") && !list.contains(n)) {
+                    list.add(n);
+                }
+            }
+        } catch (Throwable ignored) {
+            // Headless / restricted fallback.
+        }
+        list.add("MINECRAFT");
+        cachedAvailableFonts = List.copyOf(list);
+        return cachedAvailableFonts;
+    }
+
+    public static String displayFontName(String family) {
+        if (family == null || family.isBlank() || "SYSTEM".equals(family)) {
+            return "系统默认";
+        }
+        if ("MINECRAFT".equals(family)) {
+            return "MC 原版";
+        }
+        return family;
     }
 
     public StyleSettings current() {
@@ -122,6 +187,7 @@ public final class UiThemeConfig {
 
     public void resetCurrent() {
         this.settings.put(this.activePreset, StyleSettings.defaultsFor(this.activePreset));
+        this.fontFamily = "SYSTEM";
         save();
     }
 
@@ -329,6 +395,9 @@ public final class UiThemeConfig {
             PersistModel loaded = GSON.fromJson(Files.readString(path, StandardCharsets.UTF_8), PersistModel.class);
             if (loaded != null) {
                 this.activePreset = UiThemePreset.byName(loaded.activePreset);
+                if (loaded.fontFamily != null && !loaded.fontFamily.isBlank()) {
+                    this.fontFamily = loaded.fontFamily;
+                }
                 if (loaded.presets != null) {
                     for (UiThemePreset p : UiThemePreset.values()) {
                         StyleSettings s = loaded.presets.get(p.name());
@@ -350,6 +419,7 @@ public final class UiThemeConfig {
             Files.createDirectories(path.getParent());
             PersistModel model = new PersistModel();
             model.activePreset = this.activePreset.name();
+            model.fontFamily = fontFamily();
             for (UiThemePreset p : UiThemePreset.values()) {
                 StyleSettings s = this.settings.get(p);
                 if (s != null) {

@@ -8,7 +8,6 @@ import com.particlepanel.panel.CommandExport;
 import com.particlepanel.panel.ColorMode;
 import com.particlepanel.panel.FireworkFamily;
 import com.particlepanel.panel.FireworkPreset;
-import com.particlepanel.panel.FireworkPreview;
 import com.particlepanel.panel.FireworkRegistry;
 import com.particlepanel.panel.OriginMode;
 import com.particlepanel.panel.Runner;
@@ -154,7 +153,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int mouseX;
     private int mouseY;
 
-    private final ViewportController viewport = new ViewportController(this, new ShotViewportAdapter());
+    private final ViewportController viewport = WorkspaceState.viewport(this, new ShotViewportAdapter());
     private final UiThemeDialog themeDialog = new UiThemeDialog();
     private PointTarget selectedPoint = PointTarget.BURST;
     private boolean soloPointMode;
@@ -250,6 +249,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         try {
+            PresetPreviewAtlas.beginFrame();
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
@@ -402,7 +402,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int infoAvail = rightCtrlX - bx - 6;
         if (infoAvail > 24) {
             String fittedInfo = Ui.fit(this.font, info, infoAvail);
-            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - this.font.width(fittedInfo), 4, infoColor);
+            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - Ui.textWidth(this.font, fittedInfo), 4, infoColor);
         }
 
         int sideH = Math.max(52, this.height - topH - this.dockBottomH - tileGap);
@@ -435,7 +435,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private int topTab(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
         UiThemeConfig cfg = Ui.theme();
-        int w = this.font.width(label) + 10;
+        int w = Ui.textWidth(this.font, label) + 10;
         boolean hov = hover(x, y, w, 11);
         int fill = active ? cfg.headerBg(true) : (hov ? cfg.btnFill(true, true) : 0x00000000);
         int border = active ? cfg.accent() : (hov ? cfg.borderHover() : cfg.border());
@@ -446,7 +446,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private int topPill(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
-        int w = this.font.width(label) + 6;
+        int w = Ui.textWidth(this.font, label) + 6;
         boolean hov = hover(x, y, w, 11);
         Ui.button(g, this.font, x, y, w, 11, label, hov, true, active);
         hot(id, x, y, w, 11);
@@ -483,14 +483,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int listH = h - (listY - y) - 2;
         this.presetListY = listY;
         this.presetListH = listH;
-        int rowH = 19;
+        int rowH = 22;
         int total = this.filtered.size() * rowH;
         this.presetMaxScroll = Math.max(0, total - listH);
         if (this.presetScroll > this.presetMaxScroll) {
             this.presetScroll = this.presetMaxScroll;
         }
-        int thumbW = 26;
-        int thumbH = 15;
+        int thumbW = 30;
+        int thumbH = 18;
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.presetScroll;
         for (int i = 0; i < this.filtered.size(); i++) {
@@ -503,10 +503,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
                 int tx = x + 3;
                 int ty = ry + 2;
-                g.fill(tx - 1, ty - 1, tx + thumbW + 1, ty + thumbH + 1, 0xFF0A0D12);
-                drawThumbnail(g, preset, tx, ty, thumbW, thumbH);
-                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 11), tx + thumbW + 4, ry + 1, hov ? 0xFFFFFFFF : cfg.text());
-                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 11), tx + thumbW + 4, ry + 10, cfg.textDim());
+                PresetPreviewAtlas.drawFirework(g, preset, tx, ty, thumbW, thumbH);
+                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 11), tx + thumbW + 4, ry + 2, hov ? 0xFFFFFFFF : cfg.text());
+                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 11), tx + thumbW + 4, ry + 11, cfg.textDim());
                 hot("fw:" + i, x + 1, ry, w - 2, rowH - 1);
             }
             ry += rowH;
@@ -517,19 +516,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.libraryScrollRect[2] = 5;
         this.libraryScrollRect[3] = listH;
         drawScrollBar(g, x + w - 5, listY, 5, listH, this.presetScroll, this.presetMaxScroll, total);
-    }
-
-    private void drawThumbnail(GuiGraphicsExtractor g, FireworkPreset preset, int x, int y, int w, int h) {
-        List<int[]> pts = FireworkPreview.points(preset);
-        if (pts.isEmpty()) {
-            return;
-        }
-        g.fill(x + w / 2 - 1, y + h / 2 - 1, x + w / 2 + 1, y + h / 2 + 1, 0x66FFFFFF);
-        for (int[] pt : pts) {
-            int dx = x + pt[0] * w / 1000;
-            int dy = y + pt[1] * h / 1000;
-            g.fill(dx, dy, dx + 1, dy + 1, 0xFF000000 | pt[2]);
-        }
     }
 
     private void drawEditor(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -714,7 +700,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         span = Math.max(40, span);
         this.timelineOffset = clamp(this.timelineOffset, 0, Math.max(0, end - span));
         String spanTxt = Ui.fmt(span / 20.0, 1) + "s";
-        Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - this.font.width(spanTxt)) / 2, y + 3, cfg.textDim());
+        Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - Ui.textWidth(this.font, spanTxt)) / 2, y + 3, cfg.textDim());
 
         Shot selInfo = selectedShot();
         if (selInfo != null) {
@@ -779,7 +765,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             if (cw > 40 && clipH >= 9) {
                 String label = "时长 " + Ui.fmt(shot.effectiveDuration() / 20.0, 1) + "s " + preset.zh;
-                Ui.text(g, this.font, Ui.fit(this.font, label, cw - 4), cx + 2, clipY + (clipH - this.font.lineHeight) / 2, 0xFFF2F5FF);
+                Ui.text(g, this.font, Ui.fit(this.font, label, cw - 4), cx + 2, clipY + (clipH - Ui.lineHeight(this.font)) / 2, 0xFFF2F5FF);
             }
             g.fill(cx + cw - 2, clipY, cx + cw, clipY + clipH, selected ? 0xFFFFFFFF : 0x66FFFFFF);
         }
@@ -880,7 +866,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         UiThemeConfig cfg = Ui.theme();
         boolean hov = hover(x, y, w, 12);
         Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), cfg.btnFill(hov, true), hov ? cfg.accent() : cfg.border());
-        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 2, color);
+        Ui.text(g, this.font, label, x + (w - Ui.textWidth(this.font, label)) / 2, y + 2, color);
         hot(id, x, y, w, 12);
         return x + w + 3;
     }
@@ -907,17 +893,17 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         Ui.text(g, this.font, label, x, y + 1, Ui.TEXT_DIM);
         int bx = x + labelW;
         int bw = w - labelW;
-        int btn = 10;
-        int vw = Math.min(94, Math.max(26, bw - btn * 2 - 4));
-        boolean hm = hover(bx, y, btn, 10) && inEditor();
-        boolean hp = hover(bx + btn + vw + 2, y, btn, 10) && inEditor();
-        Ui.button(g, this.font, bx, y, btn, 10, "-", hm, true);
-        Ui.button(g, this.font, bx + btn + vw + 2, y, btn, 10, "+", hp, true);
+        int btn = 12;
+        int vw = Math.min(90, Math.max(22, bw - btn * 2 - 4));
+        boolean hm = hover(bx, y, btn, 11) && inEditor();
+        boolean hp = hover(bx + btn + vw + 2, y, btn, 11) && inEditor();
+        Ui.button(g, this.font, bx, y, btn, 11, "-", hm, true);
+        Ui.button(g, this.font, bx + btn + vw + 2, y, btn, 11, "+", hp, true);
         boolean editing = field.equals(this.editKey);
-        drawValueBox(g, bx + btn + 1, y, vw, 10, field, editing ? this.editBuffer : display, 0);
-        hot("f:" + field + ":-1", bx, y, btn, 10);
-        hot("f:" + field + ":1", bx + btn + vw + 2, y, btn, 10);
-        hot("e:" + field, bx + btn + 1, y, vw, 10);
+        drawValueBox(g, bx + btn + 1, y, vw, 11, field, editing ? this.editBuffer : display, 0);
+        hot("f:" + field + ":-1", bx, y, btn, 11);
+        hot("f:" + field + ":1", bx + btn + vw + 2, y, btn, 11);
+        hot("e:" + field, bx + btn + 1, y, vw, 11);
         return y + 12;
     }
 
@@ -937,11 +923,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         Ui.roundedFrame(g, x, y, w, h, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         String fitted = Ui.fit(this.font, text, w - 4 - leftPad);
         if (editing && this.editSelectAll && !fitted.isEmpty()) {
-            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, cfg.rowSelectedFill());
+            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + Ui.textWidth(this.font, fitted), y + h - 1, cfg.rowSelectedFill());
         }
-        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : cfg.text());
+        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - Ui.lineHeight(this.font)) / 2, editing ? 0xFFFFFFFF : cfg.text());
         if (editing && !this.editSelectAll) {
-            int caretX = x + 2 + leftPad + this.font.width(text.substring(0, Math.min(this.editCursor, text.length())));
+            int caretX = x + 2 + leftPad + Ui.textWidth(this.font, text.substring(0, Math.min(this.editCursor, text.length())));
             g.fill(caretX, y + 2, caretX + 1, y + h - 2, cfg.accent());
         }
     }
@@ -1493,6 +1479,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         double my = event.y();
         Minecraft client = Minecraft.getInstance();
         if (this.themeDialog.isOpen()) {
+            if (this.themeDialog.mouseClicked(mx, my, event.button())) {
+                return true;
+            }
             if (event.button() != 0) {
                 return true;
             }
@@ -1693,6 +1682,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (this.themeDialog.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
         if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
             return true;
         }
@@ -1715,6 +1707,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        this.themeDialog.mouseReleased();
         if (this.viewport.mouseReleased(event)) {
             return true;
         }
@@ -1774,9 +1767,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int key = event.key();
-        if (this.themeDialog.keyPressed(event)) {
-            return true;
-        }
         if (this.shortcutsOpen && this.rebindingAction != null) {
             if (key != 256) {
                 this.shortcuts.bind(this.rebindingAction, key,
@@ -1841,6 +1831,28 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
             }
         }
+        if (this.themeDialog.isEditingHex() && this.themeDialog.keyPressed(event)) {
+            return true;
+        }
+        if (!this.viewport.isInteracting() && ParticlePanelClient.matchesOpenKey(event)) {
+            if (this.themeDialog.isOpen()) {
+                this.themeDialog.close();
+            }
+            if (this.pickerOpen) {
+                cancelPicker();
+            }
+            this.shortcutsOpen = false;
+            this.aiOpen = false;
+            this.exportChoiceOpen = false;
+            this.exportOpen = false;
+            this.loadOpen = false;
+            ParticlePanelClient.markClosedByKey();
+            this.onClose();
+            return true;
+        }
+        if (this.themeDialog.keyPressed(event)) {
+            return true;
+        }
         if (!this.shortcutsOpen && !this.pickerOpen && !this.loadOpen && !this.exportOpen
                 && !this.exportChoiceOpen && !this.aiOpen) {
             ShortcutConfig shortcuts = ShortcutConfig.get();
@@ -1884,12 +1896,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 this.shortcutsOpen = false;
                 return true;
             }
-            return true;
-        }
-        if (!this.shortcutsOpen && !hasModalDialog() && !this.viewport.isInteracting()
-                && ParticlePanelClient.matchesOpenKey(event)) {
-            ParticlePanelClient.markClosedByKey();
-            this.onClose();
             return true;
         }
         if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {

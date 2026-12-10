@@ -8,6 +8,8 @@ import com.particlepanel.panel.PresetKind;
 import com.particlepanel.panel.Scene;
 import com.particlepanel.panel.Show;
 import com.particlepanel.viewport.EditorCamera;
+import com.particlepanel.viewport.ViewportController;
+import com.particlepanel.viewport.ViewportScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,8 +26,18 @@ public final class WorkspaceState {
     private static Kind lastOpened = Kind.PARTICLE;
     private static Scene particleScene;
     private static Show fireworkShow;
+    private static ViewportController sharedViewport;
 
     private WorkspaceState() {
+    }
+
+    public static ViewportController viewport(ViewportScreen screen, ViewportController.TargetAdapter adapter) {
+        if (sharedViewport == null) {
+            sharedViewport = new ViewportController(screen, adapter);
+        } else {
+            sharedViewport.rebind(screen, adapter);
+        }
+        return sharedViewport;
     }
 
     public static Kind lastOpened() {

@@ -129,7 +129,7 @@ public final class Ui {
             drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD9E4F5);
             tx += 7;
         }
-        text(g, font, fit(font, title, w - (tx - x) - 4), tx, y + Math.max(1, (h - font.lineHeight) / 2), 0xFFF2F6FF);
+        text(g, font, fit(font, title, w - (tx - x) - 4), tx, y + Math.max(1, (h - lineHeight(font)) / 2), 0xFFF2F6FF);
     }
 
     /** Draws an inline sub-section header (e.g. inside the inspector). */
@@ -144,11 +144,11 @@ public final class Ui {
                 drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD2E0F2);
                 tx += 7;
             }
-            text(g, font, fit(font, title, w - (tx - x) - 3), tx, y + Math.max(0, (h - font.lineHeight) / 2), 0xFFEAF2FF);
+            text(g, font, fit(font, title, w - (tx - x) - 3), tx, y + Math.max(0, (h - lineHeight(font)) / 2), 0xFFEAF2FF);
             return;
         }
         g.fill(x, y + h - 1, x + w, y + h, cfg.border());
-        text(g, font, fit(font, title, w - 4), x + 2, y + Math.max(0, (h - font.lineHeight) / 2), cfg.accent2());
+        text(g, font, fit(font, title, w - 4), x + 2, y + Math.max(0, (h - lineHeight(font)) / 2), cfg.accent2());
     }
 
     private static void drawDownTriangle(GuiGraphicsExtractor g, int x, int y, int argb) {
@@ -157,28 +157,38 @@ public final class Ui {
         g.fill(x + 2, y + 2, x + 3, y + 3, argb);
     }
 
+    public static int textWidth(Font font, String text) {
+        return SystemFontRenderer.width(font, text);
+    }
+
+    public static int lineHeight(Font font) {
+        return SystemFontRenderer.lineHeight(font);
+    }
+
     public static void text(GuiGraphicsExtractor g, Font font, String text, int x, int y, int color) {
-        g.text(font, text, x, y, color, false);
+        SystemFontRenderer.draw(g, font, text, x, y, color, false);
     }
 
     public static void textShadow(GuiGraphicsExtractor g, Font font, String text, int x, int y, int color) {
-        g.text(font, text, x, y, color, true);
+        SystemFontRenderer.draw(g, font, text, x, y, color, true);
     }
 
     public static void text(GuiGraphicsExtractor g, Font font, Component text, int x, int y, int color) {
-        g.text(font, text, x, y, color, false);
+        if (text != null) {
+            SystemFontRenderer.draw(g, font, text.getString(), x, y, color, false);
+        }
     }
 
     /** Truncates a string so it fits into {@code width} pixels. */
     public static String fit(Font font, String text, int width) {
-        if (text == null) {
+        if (text == null || text.isEmpty()) {
             return "";
         }
-        if (font.width(text) <= width) {
+        if (text.length() == 1 || textWidth(font, text) <= width) {
             return text;
         }
         String ellipsis = "..";
-        int limit = width - font.width(ellipsis);
+        int limit = width - textWidth(font, ellipsis);
         if (limit <= 0) {
             return "";
         }
@@ -186,7 +196,7 @@ public final class Ui {
         int hi = text.length();
         while (lo < hi) {
             int mid = (lo + hi + 1) >>> 1;
-            if (font.width(text.substring(0, mid)) <= limit) {
+            if (textWidth(font, text.substring(0, mid)) <= limit) {
                 lo = mid;
             } else {
                 hi = mid - 1;
@@ -224,8 +234,8 @@ public final class Ui {
             g.fill(x + 1, y + 2, x + 2, y + h - 2, cfg.accent2());
         }
         int color = !enabled ? 0xFF626A7B : (selected || hovered ? 0xFFFFFFFF : cfg.text());
-        String fitted = fit(font, label, w - 4);
-        text(g, font, fitted, x + (w - font.width(fitted)) / 2, y + (h - font.lineHeight) / 2, color);
+        String fitted = fit(font, label, Math.max(2, w - 2));
+        text(g, font, fitted, x + (w - textWidth(font, fitted)) / 2, y + (h - lineHeight(font)) / 2, color);
     }
 
     public static void toggle(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean checked, boolean hovered) {
@@ -242,7 +252,7 @@ public final class Ui {
         if (checked) {
             g.fill(x + 4, by + 2, x + box, by + box - 2, cfg.ok());
         }
-        text(g, font, fit(font, label, w - box - 7), x + box + 5, y + (h - font.lineHeight) / 2, checked ? 0xFFE9FFF2 : cfg.textDim());
+        text(g, font, fit(font, label, w - box - 7), x + box + 5, y + (h - lineHeight(font)) / 2, checked ? 0xFFE9FFF2 : cfg.textDim());
     }
 
     public static void swatch(GuiGraphicsExtractor g, int x, int y, int w, int h, int rgb, boolean selected) {

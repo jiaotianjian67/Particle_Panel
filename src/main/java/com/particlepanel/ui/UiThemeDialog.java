@@ -2,17 +2,23 @@
 // Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.ui;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import com.particlepanel.panel.ColorUtil;
+import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Shared floating UI appearance customizer for both {@link PanelScreen} and {@link FireworkScreen}.
- * Allows switching between Axiom / VS / VS Code / Google / Windows Tile styles, tuning opacity,
- * corner radius, primary &amp; secondary colors, layout density, and per-style exclusive options.
+ * Shared floating UI appearance customizer with style preset tabs, draggable sliders for
+ * opacity and corner radius, font family switcher, per-preset exclusive options, and an
+ * interactive 2D HSV Saturation-Value + Hue spectrum color picker on the right.
  */
 public final class UiThemeDialog {
     @FunctionalInterface
@@ -26,9 +32,35 @@ public final class UiThemeDialog {
             0xC85C5C, 0x64748B
     };
 
+    private static final int SV_TEX_SIZE = 64;
+    private static final int HUE_TEX_W = 128;
+    private static final Identifier SV_TEX_ID = Identifier.fromNamespaceAndPath("particlepanel", "theme_sv_picker");
+    private static final Identifier HUE_TEX_ID = Identifier.fromNamespaceAndPath("particlepanel", "theme_hue_picker");
+
+    private static LinearDynamicTexture svTex;
+    private static NativeImage svImg;
+    private static LinearDynamicTexture hueTex;
+    private static NativeImage hueImg;
+    private static boolean pickerTexRegistered;
+    private static float renderedHue = -1f;
+
     private boolean open;
+    private boolean editingSecondary;
     private String editingHex; // "pri" or "sec"
     private String hexBuffer = "";
+
+    // Preserved HSV state so dragging through S=0 or V=0 never loses Hue
+    private float pickerH = 212f;
+    private float pickerS = 0.70f;
+    private float pickerV = 0.47f;
+    private int syncedFromRgb = -1;
+
+    // Slider & 2D picker bounds for smooth click/drag interaction
+    private int opTrackX, opTrackY, opTrackW;
+    private int radTrackX, radTrackY, radTrackW;
+    private int svX, svY, svW, svH;
+    private int hueX, hueY, hueW, hueH;
+    private int dragTarget; // 0=none, 1=opacity, 2=radius, 3=sv2d, 4=hue
 
     public boolean isOpen() {
         return this.open;
@@ -38,14 +70,21 @@ public final class UiThemeDialog {
         return this.open && this.editingHex != null;
     }
 
+    public boolean isDragging() {
+        return this.open && this.dragTarget != 0;
+    }
+
     public void open() {
         this.open = true;
         this.editingHex = null;
         this.hexBuffer = "";
+        this.dragTarget = 0;
+        syncHsvFromActiveRgb();
     }
 
     public void close() {
         commitHex();
+        this.dragTarget = 0;
         this.open = false;
     }
 
@@ -56,16 +95,20 @@ public final class UiThemeDialog {
         UiThemeConfig cfg = UiThemeConfig.get();
         UiThemePreset active = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
+        int activeRgb = this.editingSecondary ? s.secondaryRgb : s.primaryRgb;
+        if (this.dragTarget != 3 && this.dragTarget != 4 && activeRgb != this.syncedFromRgb) {
+            syncHsvFromActiveRgb();
+        }
 
-        int w = Math.min(340, screenW - 16);
-        int h = Math.min(252, screenH - 16);
+        int w = Math.min(448, screenW - 16);
+        int h = Math.min(272, screenH - 16);
         int x = (screenW - w) / 2;
         int y = (screenH - h) / 2;
 
         Ui.roundedFrame(g, x, y, w, h, Math.min(6, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
         Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "外观风格设置 · 当前: " + active.zh, true);
 
-        // Preset strip (5 equal buttons)
+        // Preset strip (5 equal buttons across full dialog width)
         int py = y + 19;
         int px = x + 6;
         int availW = w - 12;
@@ -81,93 +124,111 @@ public final class UiThemeDialog {
             hots.add("theme:preset:" + p.name(), bx, py, tabW, 13);
         }
 
-        int ry = py + 18;
-        int labelW = 54;
+        // Split below tabs into Left controls & Right 2D HSV Color Picker
+        int rightW = Math.min(168, Math.max(132, w * 38 / 100));
+        int leftW = availW - rightW - 8;
+        int rightX = px + leftW + 8;
+        int topContentY = py + 18;
 
-        // Opacity + Corner radius row
-        Ui.text(g, font, "透明度", px, ry + 2, cfg.textDim());
-        int ox = px + labelW;
-        Ui.button(g, font, ox, ry, 12, 11, "-", Ui.hover(mouseX, mouseY, ox, ry, 12, 11), true);
-        hots.add("theme:opacity:-1", ox, ry, 12, 11);
-        String opTxt = s.opacity + "%";
-        Ui.text(g, font, opTxt, ox + 15, ry + 2, cfg.text());
-        Ui.button(g, font, ox + 42, ry, 12, 11, "+", Ui.hover(mouseX, mouseY, ox + 42, ry, 12, 11), true);
-        hots.add("theme:opacity:1", ox + 42, ry, 12, 11);
+        // Vertical divider
+        g.fill(rightX - 4, topContentY, rightX - 3, y + h - 24, cfg.border());
 
-        int rx = ox + 70;
-        Ui.text(g, font, "圆角", rx, ry + 2, cfg.textDim());
-        int rbx = rx + 28;
-        Ui.button(g, font, rbx, ry, 12, 11, "-", Ui.hover(mouseX, mouseY, rbx, ry, 12, 11), true);
-        hots.add("theme:radius:-1", rbx, ry, 12, 11);
-        Ui.text(g, font, s.cornerRadius + "px", rbx + 15, ry + 2, cfg.text());
-        Ui.button(g, font, rbx + 38, ry, 12, 11, "+", Ui.hover(mouseX, mouseY, rbx + 38, ry, 12, 11), true);
-        hots.add("theme:radius:1", rbx + 38, ry, 12, 11);
+        // ---- Left column: Sliders, Font/Density, Color target + swatches, Exclusive options ----
+        int ry = topContentY;
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "透明度", s.opacity + "%", (s.opacity - 35) / 65.0, mouseX, mouseY, true);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "圆角", s.cornerRadius + "px", s.cornerRadius / 8.0, mouseX, mouseY, false);
 
-        // Density
-        int dx = rbx + 58;
+        // Density + Font selector row
         String densTxt = switch (s.density) {
             case 1 -> "标准";
             case 2 -> "宽裕";
             default -> "紧凑";
         };
-        int dw = Math.max(44, x + w - 6 - dx);
-        Ui.button(g, font, dx, ry, dw, 11, "尺寸:" + densTxt, Ui.hover(mouseX, mouseY, dx, ry, dw, 11), true);
-        hots.add("theme:density", dx, ry, dw, 11);
+        int densW = 62;
+        Ui.button(g, font, px, ry, densW, 13, "尺度:" + densTxt, Ui.hover(mouseX, mouseY, px, ry, densW, 13), true);
+        hots.add("theme:density", px, ry, densW, 13);
+
+        int fx = px + densW + 4;
+        int fw = leftW - densW - 4;
+        Ui.button(g, font, fx, ry, 12, 13, "<", Ui.hover(mouseX, mouseY, fx, ry, 12, 13), true);
+        Ui.button(g, font, fx + fw - 12, ry, 12, 13, ">", Ui.hover(mouseX, mouseY, fx + fw - 12, ry, 12, 13), true);
+        String fontLabel = "字体:" + UiThemeConfig.displayFontName(cfg.fontFamily());
+        Ui.text(g, font, Ui.fit(font, fontLabel, fw - 28), fx + 15, ry + 2, cfg.text());
+        hots.add("theme:font:prev", fx, ry, 12, 13);
+        hots.add("theme:font:next", fx + fw - 12, ry, 12, 13);
+        ry += 17;
+
+        // Target color selector ([主色调] / [副色调]) + quick swatches
+        int tabColW = (leftW - 3) / 2;
+        Ui.button(g, font, px, ry, tabColW, 13, "主色调 #" + hex(s.primaryRgb),
+                Ui.hover(mouseX, mouseY, px, ry, tabColW, 13), true, !this.editingSecondary);
+        hots.add("theme:target:pri", px, ry, tabColW, 13);
+        Ui.button(g, font, px + tabColW + 3, ry, tabColW, 13, "副色调 #" + hex(s.secondaryRgb),
+                Ui.hover(mouseX, mouseY, px + tabColW + 3, ry, tabColW, 13), true, this.editingSecondary);
+        hots.add("theme:target:sec", px + tabColW + 3, ry, tabColW, 13);
         ry += 16;
 
-        // Primary color row
-        ry = colorPickerRow(g, font, cfg, px, ry, availW, labelW, "主色调", "pri", s.primaryRgb, mouseX, mouseY, hots);
-        // Secondary color row
-        ry = colorPickerRow(g, font, cfg, px, ry, availW, labelW, "副色调", "sec", s.secondaryRgb, mouseX, mouseY, hots);
+        // 10 quick swatches
+        int sw = Math.max(12, (leftW - 2 * (SWATCHES.length - 1)) / SWATCHES.length);
+        int swGap = 2;
+        for (int i = 0; i < SWATCHES.length; i++) {
+            int sx = px + i * (sw + swGap);
+            boolean sel = (activeRgb & 0xFFFFFF) == (SWATCHES[i] & 0xFFFFFF);
+            boolean hov = Ui.hover(mouseX, mouseY, sx, ry, sw, 11);
+            Ui.swatch(g, sx, ry, sw, 11, SWATCHES[i], sel || hov);
+            hots.add("theme:" + (this.editingSecondary ? "sec:" : "pri:") + i, sx, ry, sw, 11);
+        }
+        ry += 16;
 
-        ry += 2;
-        Ui.sectionHeader(g, font, px, ry, availW, 12, active.zh + " 独有选项");
+        // Exclusive options section
+        Ui.sectionHeader(g, font, px, ry, leftW, 12, active.zh + " 独有选项");
         ry += 15;
-
-        // Exclusive options per preset
         switch (active) {
             case AXIOM -> {
-                ry = toggleOption(g, font, px, ry, availW, "经典蓝条标题栏", s.axiomBlueHeaders, "theme:ex:axiomBlue", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "分区折叠三角指示", s.axiomDisclosureArrows, "theme:ex:axiomArrows", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "经典蓝条标题栏", s.axiomBlueHeaders, "theme:ex:axiomBlue", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "分区折叠三角指示", s.axiomDisclosureArrows, "theme:ex:axiomArrows", mouseX, mouseY, hots);
                 String gridTxt = switch (s.axiomGridLines) {
                     case 0 -> "弱";
                     case 2 -> "强";
                     default -> "中";
                 };
-                ry = cycleOption(g, font, px, ry, availW, "1px 分隔线强度", gridTxt, "theme:ex:axiomGrid", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "底部快捷键状态条", s.axiomStatusBar, "theme:ex:axiomStatus", mouseX, mouseY, hots);
+                ry = cycleOption(g, font, px, ry, leftW, "1px 分隔线强度", gridTxt, "theme:ex:axiomGrid", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "底部快捷键状态条", s.axiomStatusBar, "theme:ex:axiomStatus", mouseX, mouseY, hots);
             }
             case VS -> {
-                ry = toggleOption(g, font, px, ry, availW, "调试紫状态强调（副色标题/底栏）", s.vsDebugPurple, "theme:ex:vsPurple", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "面板顶部 2px 激活指示条", s.vsTabTopBar, "theme:ex:vsTopBar", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "经典双线凹槽边框", s.vsBevelDivider, "theme:ex:vsBevel", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "调试紫状态强调（副色标题/底栏）", s.vsDebugPurple, "theme:ex:vsPurple", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "面板顶部 2px 激活指示条", s.vsTabTopBar, "theme:ex:vsTopBar", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "经典双线凹槽边框", s.vsBevelDivider, "theme:ex:vsBevel", mouseX, mouseY, hots);
             }
             case VSCODE -> {
-                ry = toggleOption(g, font, px, ry, availW, "左侧活动栏主色竖条", s.vscodeActivityStripe, "theme:ex:vscStripe", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "底部状态栏主色填充", s.vscodeTintedStatusBar, "theme:ex:vscStatus", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "悬停/聚焦亮色外框", s.vscodeFocusRing, "theme:ex:vscFocus", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "左侧活动栏主色竖条", s.vscodeActivityStripe, "theme:ex:vscStripe", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "底部状态栏主色填充", s.vscodeTintedStatusBar, "theme:ex:vscStatus", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "悬停/聚焦亮色外框", s.vscodeFocusRing, "theme:ex:vscFocus", mouseX, mouseY, hots);
             }
             case GOOGLE -> {
-                ry = toggleOption(g, font, px, ry, availW, "胶囊形大圆角按钮", s.googlePillButtons, "theme:ex:gPill", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "无硬边框色调抬升卡片", s.googleBorderlessTonal, "theme:ex:gTonal", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "胶囊形大圆角按钮", s.googlePillButtons, "theme:ex:gPill", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "无硬边框色调抬升卡片", s.googleBorderlessTonal, "theme:ex:gTonal", mouseX, mouseY, hots);
                 String elevTxt = switch (s.googleElevation) {
                     case 0 -> "低";
                     case 2 -> "高";
                     default -> "中";
                 };
-                ry = cycleOption(g, font, px, ry, availW, "材质层级亮度差", elevTxt, "theme:ex:gElev", mouseX, mouseY, hots);
+                ry = cycleOption(g, font, px, ry, leftW, "材质层级亮度差", elevTxt, "theme:ex:gElev", mouseX, mouseY, hots);
             }
             case WINDOWS_TILE -> {
-                ry = toggleOption(g, font, px, ry, availW, "磁贴左侧彩色强调条", s.tileAccentStripe, "theme:ex:tileStripe", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "磁贴左侧彩色强调条", s.tileAccentStripe, "theme:ex:tileStripe", mouseX, mouseY, hots);
                 String gapTxt = switch (s.tileGap) {
                     case 0 -> "紧 (1px)";
                     case 2 -> "宽 (4px)";
                     default -> "中 (2px)";
                 };
-                ry = cycleOption(g, font, px, ry, availW, "磁贴分块间距", gapTxt, "theme:ex:tileGap", mouseX, mouseY, hots);
-                ry = toggleOption(g, font, px, ry, availW, "Fluent 悬停高光边框", s.tileRevealBorder, "theme:ex:tileReveal", mouseX, mouseY, hots);
+                ry = cycleOption(g, font, px, ry, leftW, "磁贴分块间距", gapTxt, "theme:ex:tileGap", mouseX, mouseY, hots);
+                ry = toggleOption(g, font, px, ry, leftW, "Fluent 悬停高光边框", s.tileRevealBorder, "theme:ex:tileReveal", mouseX, mouseY, hots);
             }
         }
+
+        // ---- Right column: 2D HSV Saturation-Value Square + Hue Bar + Live Preview ----
+        renderRightColorPicker(g, font, cfg, rightX, topContentY, rightW, activeRgb, mouseX, mouseY, hots);
 
         // Bottom actions
         int by = y + h - 20;
@@ -177,45 +238,259 @@ public final class UiThemeDialog {
         hots.add("theme:close", x + w - 6 - 58, by, 58, 13);
     }
 
-    private int colorPickerRow(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
-            int x, int y, int w, int labelW, String label, String key, int currentRgb,
-            int mouseX, int mouseY, HotSink hots) {
-        Ui.text(g, font, label, x, y + 2, cfg.textDim());
-        int sx = x + labelW;
-        int sw = 13;
-        for (int i = 0; i < SWATCHES.length; i++) {
-            int cx = sx + i * (sw + 2);
-            boolean sel = (currentRgb & 0xFFFFFF) == (SWATCHES[i] & 0xFFFFFF);
-            boolean hov = Ui.hover(mouseX, mouseY, cx, y, sw, 11);
-            Ui.swatch(g, cx, y, sw, 11, SWATCHES[i], sel || hov);
-            hots.add("theme:" + key + ":" + i, cx, y, sw, 11);
+    private int drawSlider(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
+            int x, int y, int w, String label, String valueText, double norm, int mouseX, int mouseY, boolean isOpacity) {
+        Ui.text(g, font, label, x, y + 1, cfg.textDim());
+        int trackX = x + 42;
+        int trackW = w - 42 - 36;
+        int trackY = y + 2;
+        int trackH = 8;
+        if (isOpacity) {
+            this.opTrackX = trackX;
+            this.opTrackY = trackY - 2;
+            this.opTrackW = trackW;
+        } else {
+            this.radTrackX = trackX;
+            this.radTrackY = trackY - 2;
+            this.radTrackW = trackW;
         }
-        int hexX = sx + SWATCHES.length * (sw + 2) + 4;
-        int hexW = Math.max(48, x + w - hexX);
-        boolean editing = key.equals(this.editingHex);
-        String txt = editing ? ("#" + this.hexBuffer) : String.format(Locale.ROOT, "#%06X", currentRgb & 0xFFFFFF);
-        Ui.roundedFrame(g, hexX, y, hexW, 11, Math.min(3, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
-        Ui.text(g, font, Ui.fit(font, txt, hexW - 4), hexX + 3, y + 2, editing ? 0xFFFFFFFF : cfg.text());
-        hots.add("theme:hex:" + key, hexX, y, hexW, 11);
+        double clamped = Math.max(0.0, Math.min(1.0, norm));
+        boolean hov = Ui.hover(mouseX, mouseY, trackX - 2, trackY - 2, trackW + 4, trackH + 4);
+        int activeDrag = isOpacity ? 1 : 2;
+        Ui.roundedFrame(g, trackX, trackY, trackW, trackH, Math.min(3, cfg.radius()), cfg.inputBg(false),
+                (hov || this.dragTarget == activeDrag) ? cfg.accent() : cfg.border());
+        int fillW = Math.max(2, (int) Math.round((trackW - 2) * clamped));
+        Ui.roundedFill(g, trackX + 1, trackY + 1, fillW, trackH - 2, Math.min(2, cfg.radius()), cfg.accent());
+        int knobX = trackX + 1 + Math.max(0, Math.min(trackW - 5, (int) Math.round((trackW - 5) * clamped)));
+        g.fill(knobX, trackY - 1, knobX + 4, trackY + trackH + 1, 0xFFF2F6FF);
+
+        Ui.text(g, font, valueText, trackX + trackW + 5, y + 1, cfg.text());
         return y + 15;
+    }
+
+    private void renderRightColorPicker(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
+            int x, int y, int w, int activeRgb, int mouseX, int mouseY, HotSink hots) {
+        Ui.sectionHeader(g, font, x, y, w, 12, this.editingSecondary ? "取色器 · 副色调" : "取色器 · 主色调");
+        int py = y + 15;
+        int boxW = w - 2;
+        int boxH = 112;
+        this.svX = x + 1;
+        this.svY = py;
+        this.svW = boxW;
+        this.svH = boxH;
+
+        ensurePickerTextures();
+        if (pickerTexRegistered) {
+            if (Math.abs(renderedHue - this.pickerH) > 0.25f) {
+                updateSvTexture(this.pickerH);
+            }
+            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, 0, cfg.inputBg(false), cfg.border());
+            g.blit(RenderPipelines.GUI_TEXTURED, SV_TEX_ID, this.svX, this.svY,
+                    0f, 0f, this.svW, this.svH, SV_TEX_SIZE, SV_TEX_SIZE, SV_TEX_SIZE, SV_TEX_SIZE, 0xFFFFFFFF);
+        } else {
+            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, 0, 0xFF000000 | activeRgb, cfg.border());
+        }
+
+        // Crisp SV cursor crosshair
+        int cx = this.svX + (int) Math.round(this.pickerS * (this.svW - 1));
+        int cy = this.svY + (int) Math.round((1.0f - this.pickerV) * (this.svH - 1));
+        g.fill(cx - 4, cy - 1, cx + 5, cy + 2, 0xAA000000);
+        g.fill(cx - 1, cy - 4, cx + 2, cy + 5, 0xAA000000);
+        g.fill(cx - 3, cy, cx + 4, cy + 1, 0xFFFFFFFF);
+        g.fill(cx, cy - 3, cx + 1, cy + 4, 0xFFFFFFFF);
+
+        // Hue spectrum slider below the 2D SV square
+        int hy = py + boxH + 7;
+        this.hueX = this.svX;
+        this.hueY = hy;
+        this.hueW = this.svW;
+        this.hueH = 12;
+        Ui.roundedFrame(g, this.hueX - 1, this.hueY - 1, this.hueW + 2, this.hueH + 2, 0, 0xFF10131A, cfg.border());
+        if (pickerTexRegistered) {
+            g.blit(RenderPipelines.GUI_TEXTURED, HUE_TEX_ID, this.hueX, this.hueY,
+                    0f, 0f, this.hueW, this.hueH, HUE_TEX_W, 1, HUE_TEX_W, 1, 0xFFFFFFFF);
+        }
+        int hx = this.hueX + (int) Math.round((this.pickerH / 360.0f) * (this.hueW - 1));
+        g.fill(hx - 1, this.hueY - 1, hx + 2, this.hueY + this.hueH + 1, 0xFFFFFFFF);
+        g.fill(hx, this.hueY, hx + 1, this.hueY + this.hueH, 0xFF10131A);
+
+        // Preview swatch + RGB + editable #HEX readout
+        int iy = hy + this.hueH + 8;
+        int swSize = 24;
+        Ui.swatch(g, this.svX, iy, swSize, 22, activeRgb, true);
+        int r = (activeRgb >> 16) & 0xFF;
+        int gr = (activeRgb >> 8) & 0xFF;
+        int b = activeRgb & 0xFF;
+        Ui.text(g, font, "RGB " + r + "," + gr + "," + b, this.svX + swSize + 5, iy + 1, cfg.textDim());
+
+        String hexKey = this.editingSecondary ? "sec" : "pri";
+        boolean editing = hexKey.equals(this.editingHex);
+        int hxBox = this.svX + swSize + 5;
+        int hwBox = Math.max(54, this.svW - swSize - 5);
+        String hexTxt = editing ? ("#" + this.hexBuffer) : ("#" + hex(activeRgb));
+        Ui.roundedFrame(g, hxBox, iy + 11, hwBox, 11, Math.min(2, cfg.radius()), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
+        Ui.text(g, font, Ui.fit(font, hexTxt, hwBox - 4), hxBox + 3, iy + 12, editing ? 0xFFFFFFFF : cfg.text());
+        hots.add("theme:hex:" + hexKey, hxBox, iy + 11, hwBox, 11);
+    }
+
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (!this.open || button != 0) {
+            return false;
+        }
+        if (inSliderHit(mx, my, this.opTrackX, this.opTrackY, this.opTrackW, 14)) {
+            this.dragTarget = 1;
+            applySliderDrag(mx, true);
+            return true;
+        }
+        if (inSliderHit(mx, my, this.radTrackX, this.radTrackY, this.radTrackW, 14)) {
+            this.dragTarget = 2;
+            applySliderDrag(mx, false);
+            return true;
+        }
+        if (mx >= this.svX && mx < this.svX + this.svW && my >= this.svY && my < this.svY + this.svH) {
+            this.dragTarget = 3;
+            applySvPick(mx, my);
+            return true;
+        }
+        if (mx >= this.hueX && mx < this.hueX + this.hueW && my >= this.hueY - 2 && my < this.hueY + this.hueH + 2) {
+            this.dragTarget = 4;
+            applyHuePick(mx);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean mouseDragged(double mx, double my) {
+        if (!this.open || this.dragTarget == 0) {
+            return false;
+        }
+        switch (this.dragTarget) {
+            case 1 -> applySliderDrag(mx, true);
+            case 2 -> applySliderDrag(mx, false);
+            case 3 -> applySvPick(mx, my);
+            case 4 -> applyHuePick(mx);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void mouseReleased() {
+        if (this.dragTarget != 0) {
+            this.dragTarget = 0;
+            UiThemeConfig.get().save();
+        }
+    }
+
+    private void applySliderDrag(double mx, boolean isOpacity) {
+        int tx = isOpacity ? this.opTrackX : this.radTrackX;
+        int tw = Math.max(1, isOpacity ? this.opTrackW : this.radTrackW);
+        double t = Math.max(0.0, Math.min(1.0, (mx - tx) / tw));
+        UiThemeConfig cfg = UiThemeConfig.get();
+        if (isOpacity) {
+            cfg.current().opacity = (int) Math.round(35 + t * 65.0);
+        } else {
+            cfg.current().cornerRadius = (int) Math.round(t * 8.0);
+        }
+        cfg.current().clamp();
+    }
+
+    private void applySvPick(double mx, double my) {
+        this.pickerS = (float) Math.max(0.0, Math.min(1.0, (mx - this.svX) / Math.max(1, this.svW - 1)));
+        this.pickerV = (float) Math.max(0.0, Math.min(1.0, 1.0 - (my - this.svY) / Math.max(1, this.svH - 1)));
+        writeHsvToActiveRgb();
+    }
+
+    private void applyHuePick(double mx) {
+        double t = Math.max(0.0, Math.min(1.0, (mx - this.hueX) / Math.max(1, this.hueW - 1)));
+        this.pickerH = (float) (t * 359.5);
+        writeHsvToActiveRgb();
+    }
+
+    private void writeHsvToActiveRgb() {
+        int rgb = ColorUtil.hsv(this.pickerH, this.pickerS, this.pickerV) & 0xFFFFFF;
+        UiThemeConfig.StyleSettings s = UiThemeConfig.get().current();
+        if (this.editingSecondary) {
+            s.secondaryRgb = rgb;
+        } else {
+            s.primaryRgb = rgb;
+        }
+        this.syncedFromRgb = rgb;
+        this.editingHex = null;
+    }
+
+    private void syncHsvFromActiveRgb() {
+        UiThemeConfig.StyleSettings s = UiThemeConfig.get().current();
+        int rgb = (this.editingSecondary ? s.secondaryRgb : s.primaryRgb) & 0xFFFFFF;
+        float[] hsv = java.awt.Color.RGBtoHSB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, null);
+        if (hsv[1] > 0.01f && hsv[2] > 0.01f) {
+            this.pickerH = hsv[0] * 360.0f;
+        }
+        this.pickerS = hsv[1];
+        this.pickerV = hsv[2];
+        this.syncedFromRgb = rgb;
+    }
+
+    private static boolean inSliderHit(double mx, double my, int x, int y, int w, int h) {
+        return w > 0 && mx >= x - 3 && mx <= x + w + 3 && my >= y && my <= y + h;
+    }
+
+    private static void ensurePickerTextures() {
+        if (pickerTexRegistered) {
+            return;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.getTextureManager() == null) {
+            return;
+        }
+        svImg = new NativeImage(SV_TEX_SIZE, SV_TEX_SIZE, true);
+        svTex = new LinearDynamicTexture("particlepanel_sv_picker", svImg);
+        client.getTextureManager().register(SV_TEX_ID, svTex);
+
+        hueImg = new NativeImage(HUE_TEX_W, 1, true);
+        for (int px = 0; px < HUE_TEX_W; px++) {
+            double h = (px / (double) Math.max(1, HUE_TEX_W - 1)) * 360.0;
+            hueImg.setPixel(px, 0, 0xFF000000 | ColorUtil.hsv(h, 1.0, 1.0));
+        }
+        hueTex = new LinearDynamicTexture("particlepanel_hue_picker", hueImg);
+        hueTex.upload();
+        client.getTextureManager().register(HUE_TEX_ID, hueTex);
+        pickerTexRegistered = true;
+        renderedHue = -1f;
+    }
+
+    private static void updateSvTexture(float hue) {
+        if (svImg == null || svTex == null) {
+            return;
+        }
+        for (int py = 0; py < SV_TEX_SIZE; py++) {
+            double v = 1.0 - py / (double) (SV_TEX_SIZE - 1);
+            for (int px = 0; px < SV_TEX_SIZE; px++) {
+                double s = px / (double) (SV_TEX_SIZE - 1);
+                svImg.setPixel(px, py, 0xFF000000 | ColorUtil.hsv(hue, s, v));
+            }
+        }
+        svTex.upload();
+        renderedHue = hue;
     }
 
     private static int toggleOption(GuiGraphicsExtractor g, Font font, int x, int y, int w,
             String label, boolean checked, String id, int mouseX, int mouseY, HotSink hots) {
         Ui.toggle(g, font, x, y, w, 13, label, checked, Ui.hover(mouseX, mouseY, x, y, w, 13));
         hots.add(id, x, y, w, 13);
-        return y + 16;
+        return y + 15;
     }
 
     private static int cycleOption(GuiGraphicsExtractor g, Font font, int x, int y, int w,
             String label, String value, String id, int mouseX, int mouseY, HotSink hots) {
         UiThemeConfig cfg = UiThemeConfig.get();
         Ui.text(g, font, label, x + 2, y + 2, cfg.textDim());
-        int bw = 88;
+        int bw = 74;
         int bx = x + w - bw;
         Ui.button(g, font, bx, y, bw, 13, value, Ui.hover(mouseX, mouseY, bx, y, bw, 13), true);
         hots.add(id, bx, y, bw, 13);
-        return y + 16;
+        return y + 15;
     }
 
     public boolean handleAction(String id) {
@@ -231,23 +506,35 @@ public final class UiThemeDialog {
         if (id.equals("theme:reset")) {
             commitHex();
             cfg.resetCurrent();
+            syncHsvFromActiveRgb();
             return true;
         }
         if (id.startsWith("theme:preset:")) {
             commitHex();
             cfg.select(UiThemePreset.byName(id.substring("theme:preset:".length())));
+            syncHsvFromActiveRgb();
             return true;
         }
-        if (id.startsWith("theme:opacity:")) {
-            int dir = id.endsWith("-1") ? -1 : 1;
-            s.opacity = Math.max(35, Math.min(100, s.opacity + dir * 5));
-            cfg.save();
+        if (id.equals("theme:target:pri")) {
+            commitHex();
+            this.editingSecondary = false;
+            syncHsvFromActiveRgb();
             return true;
         }
-        if (id.startsWith("theme:radius:")) {
-            int dir = id.endsWith("-1") ? -1 : 1;
-            s.cornerRadius = Math.max(0, Math.min(8, s.cornerRadius + dir));
-            cfg.save();
+        if (id.equals("theme:target:sec")) {
+            commitHex();
+            this.editingSecondary = true;
+            syncHsvFromActiveRgb();
+            return true;
+        }
+        if (id.equals("theme:font:prev") || id.equals("theme:font:next")) {
+            List<String> fonts = UiThemeConfig.availableFonts();
+            int idx = fonts.indexOf(cfg.fontFamily());
+            if (idx < 0) {
+                idx = 0;
+            }
+            int dir = id.endsWith("prev") ? -1 : 1;
+            cfg.setFontFamily(fonts.get((idx + dir + fonts.size()) % fonts.size()));
             return true;
         }
         if (id.equals("theme:density")) {
@@ -259,7 +546,9 @@ public final class UiThemeDialog {
             int idx = parseIdx(id.substring("theme:pri:".length()));
             if (idx >= 0 && idx < SWATCHES.length) {
                 s.primaryRgb = SWATCHES[idx];
+                this.editingSecondary = false;
                 this.editingHex = null;
+                syncHsvFromActiveRgb();
                 cfg.save();
             }
             return true;
@@ -268,21 +557,25 @@ public final class UiThemeDialog {
             int idx = parseIdx(id.substring("theme:sec:".length()));
             if (idx >= 0 && idx < SWATCHES.length) {
                 s.secondaryRgb = SWATCHES[idx];
+                this.editingSecondary = true;
                 this.editingHex = null;
+                syncHsvFromActiveRgb();
                 cfg.save();
             }
             return true;
         }
         if (id.equals("theme:hex:pri")) {
             commitHex();
+            this.editingSecondary = false;
             this.editingHex = "pri";
-            this.hexBuffer = String.format(Locale.ROOT, "%06X", s.primaryRgb & 0xFFFFFF);
+            this.hexBuffer = hex(s.primaryRgb);
             return true;
         }
         if (id.equals("theme:hex:sec")) {
             commitHex();
+            this.editingSecondary = true;
             this.editingHex = "sec";
-            this.hexBuffer = String.format(Locale.ROOT, "%06X", s.secondaryRgb & 0xFFFFFF);
+            this.hexBuffer = hex(s.secondaryRgb);
             return true;
         }
         switch (id) {
@@ -367,10 +660,15 @@ public final class UiThemeDialog {
             } else if ("sec".equals(key)) {
                 cfg.current().secondaryRgb = rgb;
             }
+            syncHsvFromActiveRgb();
             cfg.save();
         } catch (NumberFormatException ignored) {
             // Keep existing color on invalid input.
         }
+    }
+
+    private static String hex(int rgb) {
+        return String.format(Locale.ROOT, "%06X", rgb & 0xFFFFFF);
     }
 
     private static int parseIdx(String s) {

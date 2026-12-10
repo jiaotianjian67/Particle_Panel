@@ -36,8 +36,8 @@ public final class ViewportController {
         Vec3 focusTarget();
     }
 
-    private final ViewportScreen screen;
-    private final TargetAdapter adapter;
+    private ViewportScreen screen;
+    private TargetAdapter adapter;
 
     private GizmoHandle hovered = GizmoHandle.NONE;
     private GizmoHandle activeHandle = GizmoHandle.NONE;
@@ -64,6 +64,19 @@ public final class ViewportController {
     public ViewportController(ViewportScreen screen, TargetAdapter adapter) {
         this.screen = screen;
         this.adapter = adapter;
+    }
+
+    /** Rebinds this single shared viewport controller to another parallel workspace screen cleanly. */
+    public void rebind(ViewportScreen screen, TargetAdapter adapter) {
+        this.screen = screen;
+        this.adapter = adapter;
+        this.hovered = GizmoHandle.NONE;
+        this.activeHandle = GizmoHandle.NONE;
+        this.draggingGizmo = false;
+        this.modalGrab = false;
+        this.draggingCamOrbit = false;
+        this.draggingCamPan = false;
+        this.draggingCamLook = false;
     }
 
     public boolean panelsHidden() {
@@ -443,7 +456,7 @@ public final class ViewportController {
             String altTag = isAltDown(client) ? " [Alt单点]" : "";
             String txt = (this.modalGrab ? "抓起 " : "拖拽 ") + axisTag + snapTag + altTag
                     + "  Δ(" + Ui.fmt(this.lastDx, 2) + ", " + Ui.fmt(this.lastDy, 2) + ", " + Ui.fmt(this.lastDz, 2) + ")";
-            int tw = font.width(txt) + 10;
+            int tw = Ui.textWidth(font, txt) + 10;
             int tx = vp[0] + (vp[2] - tw) / 2;
             int ty = vp[1] + 5;
             Ui.roundedFrame(g, tx, ty, tw, 13, Math.min(3, cfg.radius()), cfg.panelBgElevated(), cfg.accent());

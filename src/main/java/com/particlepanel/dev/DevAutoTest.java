@@ -1126,8 +1126,8 @@ public final class DevAutoTest {
                     double eyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
                     log("viewport firework open camActive=" + camActive + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", eyeDist)
                             + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3]);
-                    if (!camActive || eyeDist < 3.0 || vp[2] <= 100 || vp[3] <= 100) {
-                        log("viewport FAIL: invalid firework viewport, inactive camera, or camera inside player head");
+                    if (!camActive || eyeDist > 0.5 || vp[2] <= 100 || vp[3] <= 100) {
+                        log("viewport FAIL: invalid firework viewport, inactive camera, or unexpected camera jump");
                         done = true;
                         return;
                     }
@@ -1201,14 +1201,24 @@ public final class DevAutoTest {
                     log("viewport panel camActive=" + camActive + " hideGui=" + hideGuiWhileOpen
                             + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", panelEyeDist)
                             + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
-                    if (!camActive || !hideGuiWhileOpen || panelEyeDist < 3.0 || !layerMoved) {
+                    if (!camActive || !hideGuiWhileOpen || panelEyeDist > 0.5 || !layerMoved) {
                         log("viewport FAIL: panel camera or hideGui check failed");
                         done = true;
                         return;
                     }
                     shot(client, "viewport_panel.png");
+                    boolean galOpened = ps.devClick("pcat:gallery");
+                    log("viewport galleryOpened=" + galOpened);
+                    phase = 30;
+                    ticks = 0;
+                }
+            }
+            case 30 -> {
+                if (ticks > 4 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_gallery.png");
+                    boolean galClosed = ps.devClick("pgal:close");
                     boolean themeOpened = ps.devClick("vp:theme");
-                    log("viewport themeOpened=" + themeOpened);
+                    log("viewport galleryClosed=" + galClosed + " themeOpened=" + themeOpened);
                     phase = 31;
                     ticks = 0;
                 }
@@ -1221,8 +1231,9 @@ public final class DevAutoTest {
                     boolean gOk = ps.devClick("theme:preset:GOOGLE");
                     boolean winOk = ps.devClick("theme:preset:WINDOWS_TILE");
                     boolean axOk = ps.devClick("theme:preset:AXIOM");
-                    boolean clsOk = ps.devClick("theme:close");
-                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk + " tile=" + winOk + " axiom=" + axOk + " close=" + clsOk);
+                    boolean fontOk = ps.devClick("theme:font:next") && ps.devClick("theme:font:prev");
+                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk + " tile=" + winOk + " axiom=" + axOk + " font=" + fontOk);
+                    // Multi-layer P toggle close check: keep themeDialog open and press P directly!
                     ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;
                     ticks = 0;

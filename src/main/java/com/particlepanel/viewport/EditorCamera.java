@@ -112,38 +112,27 @@ public final class EditorCamera {
         }
         Vec3 eye = client.player.getEyePosition();
         Vec3 lookDir = client.player.getLookAngle().normalize();
-        Vec3 focusTarget;
-        Vec3 dir;
-        if (initialFocus != null && initialFocus.distanceTo(eye) >= 0.5) {
-            focusTarget = initialFocus;
-            dir = focusTarget.subtract(eye).normalize();
-        } else {
-            dir = lookDir;
-            focusTarget = eye.add(dir.scale(24.0));
-        }
 
-        focusX = focusTarget.x;
-        focusY = focusTarget.y;
-        focusZ = focusTarget.z;
+        // Keep initial camera anchored at the player's current eye & view direction so opening either
+        // workspace never triggers an abrupt camera jump or forces Voxy to reload distant LOD chunks.
+        x = eye.x;
+        y = eye.y;
+        z = eye.z;
+        yaw = wrapYaw(client.player.getYRot());
+        pitch = clampPitch(client.player.getXRot());
+
+        double distToFocus = (initialFocus != null) ? initialFocus.distanceTo(eye) : 18.0;
+        orbitDist = GizmoMath.clamp(distToFocus < 2.0 ? 18.0 : distToFocus, 4.0, 48.0);
+        targetOrbitDist = orbitDist;
+
+        Vec3 fwd = forward();
+        focusX = x + fwd.x * orbitDist;
+        focusY = y + fwd.y * orbitDist;
+        focusZ = z + fwd.z * orbitDist;
         targetFocusX = focusX;
         targetFocusY = focusY;
         targetFocusZ = focusZ;
 
-        // Place camera safely behind and slightly above the player's eye so it never clips the player's head.
-        double eyeToFocus = eye.distanceTo(focusTarget);
-        Vec3 camPos = eyeToFocus < 10.0
-                ? focusTarget.subtract(dir.scale(8.5)).add(0.0, 2.2, 0.0)
-                : eye.subtract(dir.scale(5.0)).add(0.0, 2.2, 0.0);
-        if (camPos.distanceTo(eye) < 4.0) {
-            camPos = eye.subtract(dir.scale(5.0)).add(0.0, 2.2, 0.0);
-        }
-
-        x = camPos.x;
-        y = camPos.y;
-        z = camPos.z;
-        lookAt(focusX, focusY, focusZ);
-        orbitDist = Math.max(2.5, Math.min(220.0, camPos.distanceTo(focusTarget)));
-        targetOrbitDist = orbitDist;
         active = true;
         if (client.options != null) {
             client.options.hideGui = true;
