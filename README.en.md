@@ -270,6 +270,12 @@ src/main/java/com/particlepanel/
 - **Modding Framework**: [Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
 - **License**: Released under **[GNU GPL-3.0](LICENSE)**, fully compatible with `AnotherColorBlock`'s GPL-3.0 license. Not affiliated with `noone89`, the original CC0 author, or Mojang Studios.
 
+### 🤝 Contributors
+
+- **[jiaotianjian67](https://github.com/jiaotianjian67)** — Project Creator & Maintainer
+- **GPT (OpenAI)** — AI Contributor (early architecture, firework system, and core implementation)
+- **Antigravity (Google DeepMind)** — AI Contributor (1.7.x visual & UI/motion overhaul, testing, and release engineering)
+
 ---
 
 <a id="star-history"></a>
