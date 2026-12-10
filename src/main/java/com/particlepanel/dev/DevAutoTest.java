@@ -1132,6 +1132,17 @@ public final class DevAutoTest {
                         return;
                     }
                     shot(client, "viewport_firework.png");
+                    boolean fwGalOpened = fw.devClick("fwgal:open");
+                    log("viewport fwGalleryOpened=" + fwGalOpened);
+                    phase = 11;
+                    ticks = 0;
+                }
+            }
+            case 11 -> {
+                if (ticks > 6 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    shot(client, "viewport_fw_gallery.png");
+                    boolean fwGalClosed = fw.devClick("fwgal:close");
+                    log("viewport fwGalleryClosed=" + fwGalClosed);
                     fw.devClick("vp:tab");
                     phase = 10;
                     ticks = 0;
@@ -1214,7 +1225,7 @@ public final class DevAutoTest {
                 }
             }
             case 30 -> {
-                if (ticks > 4 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                if (ticks > 6 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
                     shot(client, "viewport_gallery.png");
                     boolean galClosed = ps.devClick("pgal:close");
                     boolean themeOpened = ps.devClick("vp:theme");
@@ -1225,14 +1236,69 @@ public final class DevAutoTest {
             }
             case 31 -> {
                 if (ticks > 3 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
-                    shot(client, "viewport_theme.png");
+                    com.particlepanel.ui.UiThemeConfig cfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int resetsBefore = com.particlepanel.ui.SystemFontRenderer.devAtlasResetCount();
+                    int savedPri = cfg.current().primaryRgb;
+                    for (int i = 0; i < 60; i++) {
+                        int rgb = com.particlepanel.panel.ColorUtil.hsv((i * 6.0) % 360.0, 0.85, 0.92);
+                        cfg.current().primaryRgb = rgb;
+                        com.particlepanel.ui.SystemFontRenderer.width(client.font,
+                                "RGB " + ((rgb >> 16) & 0xFF) + "," + ((rgb >> 8) & 0xFF) + "," + (rgb & 0xFF));
+                        com.particlepanel.ui.SystemFontRenderer.width(client.font,
+                                String.format(java.util.Locale.ROOT, "#%06X", rgb & 0xFFFFFF));
+                    }
+                    cfg.current().primaryRgb = savedPri;
+                    int resetsAfter = com.particlepanel.ui.SystemFontRenderer.devAtlasResetCount();
+                    boolean zeroFlicker = resetsAfter == resetsBefore;
+
+                    cfg.setFontSizePct(75);
+                    int lhSmall = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
+                    cfg.setFontSizePct(120);
+                    int lhLarge = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
+                    cfg.setFontSizePct(85);
+                    boolean fontSizeOk = lhLarge > lhSmall;
+
+                    boolean drawerOpened = ps.devClick("theme:font:toggle");
+                    log("viewport zeroFlicker=" + zeroFlicker + " resets=" + resetsBefore + "->" + resetsAfter
+                            + " fontSizeOk=" + fontSizeOk + " (" + lhSmall + "->" + lhLarge + ") drawerOpened=" + drawerOpened);
+                    if (!zeroFlicker || !fontSizeOk || !drawerOpened) {
+                        log("viewport FAIL: font flicker or font size check failed");
+                        done = true;
+                        return;
+                    }
+                    phase = 32;
+                    ticks = 0;
+                }
+            }
+            case 32 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme_font_drawer.png");
+                    boolean pickAlt = ps.devClick("theme:font:pick:1");
+                    boolean reopen = ps.devClick("theme:font:toggle");
+                    boolean pickSys = ps.devClick("theme:font:pick:0");
                     boolean vsOk = ps.devClick("theme:preset:VS");
                     boolean vscOk = ps.devClick("theme:preset:VSCODE");
                     boolean gOk = ps.devClick("theme:preset:GOOGLE");
                     boolean winOk = ps.devClick("theme:preset:WINDOWS_TILE");
                     boolean axOk = ps.devClick("theme:preset:AXIOM");
-                    boolean fontOk = ps.devClick("theme:font:next") && ps.devClick("theme:font:prev");
-                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk + " tile=" + winOk + " axiom=" + axOk + " font=" + fontOk);
+                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk
+                            + " tile=" + winOk + " axiom=" + axOk + " fontDrawer=" + (pickAlt && reopen && pickSys));
+                    phase = 33;
+                    ticks = 0;
+                }
+            }
+            case 33 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme.png");
+                    ps.devClick("theme:preset:GOOGLE");
+                    phase = 34;
+                    ticks = 0;
+                }
+            }
+            case 34 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme_google.png");
+                    ps.devClick("theme:preset:AXIOM");
                     // Multi-layer P toggle close check: keep themeDialog open and press P directly!
                     ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;

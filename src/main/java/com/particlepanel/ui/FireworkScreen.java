@@ -158,6 +158,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private PointTarget selectedPoint = PointTarget.BURST;
     private boolean soloPointMode;
     private boolean showAllTrajectories = true;
+    private boolean presetGalleryOpen;
+    private int presetGalleryScroll;
+    private int presetGalleryMaxScroll;
+    private int presetGalleryY;
+    private int presetGalleryH;
     private boolean collapseLeft;
     private boolean collapseRight;
     private boolean collapseBottom;
@@ -231,7 +236,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean hasModalDialog() {
         return this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
-                || this.aiOpen || this.shortcutsOpen || this.themeDialog.isOpen();
+                || this.aiOpen || this.shortcutsOpen || this.presetGalleryOpen || this.themeDialog.isOpen();
     }
 
     @Override
@@ -250,6 +255,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         try {
             PresetPreviewAtlas.beginFrame();
+            SystemFontRenderer.beginFrame();
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
@@ -288,6 +294,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             if (this.shortcutsOpen) {
                 drawShortcutsDialog(graphics);
+            }
+            if (this.presetGalleryOpen) {
+                drawPresetGallery(graphics);
             }
             if (this.themeDialog.isOpen()) {
                 this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
@@ -459,6 +468,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.libraryPanelW = w;
         Ui.dockPanel(g, x, y, w, h, true);
         Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true);
+        int galW = 24;
+        Ui.button(g, this.font, x + w - 2 - galW, y + 1, galW, 11, "图库",
+                hover(x + w - 2 - galW, y + 1, galW, 11), true, this.presetGalleryOpen);
+        hot("fwgal:open", x + w - 2 - galW, y + 1, galW, 11);
         String category = this.categoryIndex <= 0 ? "全部" : FireworkRegistry.categories()[this.categoryIndex - 1];
         int catY = y + 15;
         int btn = 11;
@@ -507,6 +520,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 11), tx + thumbW + 4, ry + 2, hov ? 0xFFFFFFFF : cfg.text());
                 Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 11), tx + thumbW + 4, ry + 11, cfg.textDim());
                 hot("fw:" + i, x + 1, ry, w - 2, rowH - 1);
+                hot("fwgal:preview:" + i, tx, ty, thumbW, thumbH);
             }
             ry += rowH;
         }
@@ -516,6 +530,99 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.libraryScrollRect[2] = 5;
         this.libraryScrollRect[3] = listH;
         drawScrollBar(g, x + w - 5, listY, 5, listH, this.presetScroll, this.presetMaxScroll, total);
+    }
+
+    private void drawPresetGallery(GuiGraphicsExtractor g) {
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(476, this.width - 14);
+        int h = Math.min(276, this.height - 14);
+        int x = (this.width - w) / 2;
+        int y = (this.height - h) / 2;
+        Ui.roundedFrame(g, x, y, w, h, Math.min(6, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "烟花预设图库 · 按住预览图可 3D 拖拽旋转（双击复位）", true);
+
+        // Category filter tabs across the top
+        String[] cats = FireworkRegistry.categories();
+        int ty = y + 18;
+        int tx = x + 6;
+        int closeBtnW = 36;
+        int maxCatRight = x + w - closeBtnW - 10;
+        for (int i = 0; i <= cats.length; i++) {
+            String label = i == 0 ? "全部" : cats[i - 1];
+            int tw = Math.max(24, Ui.textWidth(this.font, label) + 8);
+            if (tx + tw > maxCatRight) {
+                break;
+            }
+            Ui.button(g, this.font, tx, ty, tw, 12, label,
+                    hover(tx, ty, tw, 12), true, this.categoryIndex == i);
+            hot("fwgal:cat:" + i, tx, ty, tw, 12);
+            tx += tw + 3;
+        }
+        Ui.button(g, this.font, x + w - 6 - closeBtnW, ty, closeBtnW, 12, "关闭",
+                hover(x + w - 6 - closeBtnW, ty, closeBtnW, 12), true);
+        hot("fwgal:close", x + w - 6 - closeBtnW, ty, closeBtnW, 12);
+
+        int gridY = ty + 16;
+        String activeCategory = this.categoryIndex <= 0 ? "全部"
+                : cats[Math.min(this.categoryIndex - 1, cats.length - 1)];
+        if ("节日".equals(activeCategory)) {
+            int fy = ty + 15;
+            Ui.button(g, this.font, x + 6, fy, 14, 11, "<", hover(x + 6, fy, 14, 11), true);
+            Ui.button(g, this.font, x + 152, fy, 14, 11, ">", hover(x + 152, fy, 14, 11), true);
+            String festName = this.festivalIndex <= 0 ? "全部节日 (" + this.filtered.size() + ")"
+                    : FireworkRegistry.festivals().get(Math.min(this.festivalIndex - 1, FireworkRegistry.festivals().size() - 1)).zh()
+                    + " (" + this.filtered.size() + ")";
+            Ui.text(g, this.font, Ui.fit(this.font, festName, 126), x + 23, fy + 1, cfg.warn());
+            hot("fwgal:fest:prev", x + 6, fy, 14, 11);
+            hot("fwgal:fest:next", x + 152, fy, 14, 11);
+            gridY = fy + 14;
+        }
+
+        int gridH = h - (gridY - y) - 6;
+        this.presetGalleryY = gridY;
+        this.presetGalleryH = gridH;
+
+        int cols = Math.max(2, Math.min(3, (w - 16) / 138));
+        int gap = 5;
+        int cardW = (w - 14 - gap * (cols - 1)) / cols;
+        int cardH = 98;
+        int rows = (this.filtered.size() + cols - 1) / cols;
+        int totalH = rows * (cardH + gap);
+        this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
+        if (this.presetGalleryScroll > this.presetGalleryMaxScroll) {
+            this.presetGalleryScroll = this.presetGalleryMaxScroll;
+        }
+
+        InteractivePresetPreview.beginGalleryRender();
+        g.enableScissor(x + 4, gridY, x + w - 4, gridY + gridH);
+        for (int i = 0; i < this.filtered.size(); i++) {
+            FireworkPreset preset = this.filtered.get(i);
+            int c = i % cols;
+            int r = i / cols;
+            int cx = x + 6 + c * (cardW + gap);
+            int cy = gridY + r * (cardH + gap) - this.presetGalleryScroll;
+            if (cy + cardH <= gridY || cy >= gridY + gridH) {
+                continue;
+            }
+            boolean hov = hover(cx, cy, cardW, cardH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            Ui.roundedFrame(g, cx, cy, cardW, cardH, Math.min(4, cfg.radius()),
+                    hov ? cfg.panelBgElevated() : cfg.panelBg(), hov ? cfg.accent() : cfg.border());
+            int imgW = cardW - 8;
+            int imgH = 56;
+            boolean imgHov = hover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            InteractivePresetPreview.drawFirework(g, this.font, preset, i, cx + 4, cy + 4, imgW, imgH, imgHov);
+            Ui.text(g, this.font, Ui.fit(this.font, preset.zh, cardW - 8), cx + 4, cy + 63, cfg.text());
+            Ui.text(g, this.font, Ui.fit(this.font, preset.family.en + " · " + preset.category, cardW - 8),
+                    cx + 4, cy + 73, cfg.textDim());
+            int bw = (cardW - 12) / 2;
+            int by = cy + 84;
+            Ui.button(g, this.font, cx + 4, by, bw, 11, "试放预览", hover(cx + 4, by, bw, 11), true);
+            Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+ 加入时间线", hover(cx + 8 + bw, by, bw, 11), true, true);
+            hot("fwgal:spawn:" + i, cx + 4, by, bw, 11);
+            hot("fwgal:add:" + i, cx + 8 + bw, by, bw, 11);
+        }
+        g.disableScissor();
+        drawScrollBar(g, x + w - 5, gridY, 3, gridH, this.presetGalleryScroll, this.presetGalleryMaxScroll, totalH);
     }
 
     private void drawEditor(GuiGraphicsExtractor g, int x, int y, int w, int h) {
@@ -1497,6 +1604,25 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             return true;
         }
+        if (this.presetGalleryOpen) {
+            if (InteractivePresetPreview.mouseClicked(mx, my, event.button(), doubleClick)) {
+                return true;
+            }
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("fwgal:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            return true;
+        }
         if (this.pickerOpen) {
             if (event.button() != 0) {
                 return true;
@@ -1685,6 +1811,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
+        if (this.presetGalleryOpen && InteractivePresetPreview.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
         if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
             return true;
         }
@@ -1708,6 +1837,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         this.themeDialog.mouseReleased();
+        InteractivePresetPreview.mouseReleased();
         if (this.viewport.mouseReleased(event)) {
             return true;
         }
@@ -1737,7 +1867,15 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.dialogScroll = clamp(this.dialogScroll - delta, 0, Math.max(0, this.dialogScroll + 2000));
             return true;
         }
-        if (this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen || this.themeDialog.isOpen()) {
+        if (this.themeDialog.isOpen()) {
+            this.themeDialog.mouseScrolled(mx, my, scrollY);
+            return true;
+        }
+        if (this.presetGalleryOpen) {
+            this.presetGalleryScroll = clamp(this.presetGalleryScroll - delta, 0, this.presetGalleryMaxScroll);
+            return true;
+        }
+        if (this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen) {
             return true;
         }
         boolean inLibrary = mx >= this.libraryPanelX && mx <= this.libraryPanelX + this.libraryPanelW
@@ -1841,6 +1979,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             if (this.pickerOpen) {
                 cancelPicker();
             }
+            this.presetGalleryOpen = false;
+            InteractivePresetPreview.resetDrag();
             this.shortcutsOpen = false;
             this.aiOpen = false;
             this.exportChoiceOpen = false;
@@ -1854,7 +1994,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (!this.shortcutsOpen && !this.pickerOpen && !this.loadOpen && !this.exportOpen
-                && !this.exportChoiceOpen && !this.aiOpen) {
+                && !this.exportChoiceOpen && !this.aiOpen && !this.presetGalleryOpen) {
             ShortcutConfig shortcuts = ShortcutConfig.get();
             if (shortcuts.matches("delete", key, event.modifiers())) {
                 deleteSelectedShot();
@@ -1902,6 +2042,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (event.isEscape()) {
+            if (this.presetGalleryOpen) {
+                this.presetGalleryOpen = false;
+                InteractivePresetPreview.resetDrag();
+                return true;
+            }
             if (this.aiOpen) {
                 this.aiOpen = false;
                 return true;
@@ -1972,6 +2117,59 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void action(String id) {
         if (this.themeDialog.handleAction(id)) {
+            return;
+        }
+        if (id.startsWith("fwgal:")) {
+            String sub = id.substring(6);
+            if ("open".equals(sub) || sub.startsWith("preview:")) {
+                this.presetGalleryOpen = "open".equals(sub) ? !this.presetGalleryOpen : true;
+                if (sub.startsWith("preview:")) {
+                    int idx = parseInt(sub.substring(8), 0);
+                    int cols = Math.max(2, Math.min(3, (Math.min(476, this.width - 14) - 16) / 138));
+                    this.presetGalleryScroll = Math.max(0, (idx / cols) * 103);
+                } else {
+                    this.presetGalleryScroll = 0;
+                }
+            } else if ("close".equals(sub)) {
+                this.presetGalleryOpen = false;
+                InteractivePresetPreview.resetDrag();
+            } else if (sub.startsWith("cat:")) {
+                int total = FireworkRegistry.categories().length + 1;
+                this.categoryIndex = Math.max(0, Math.min(total - 1, parseInt(sub.substring(4), 0)));
+                this.festivalIndex = 0;
+                this.presetScroll = 0;
+                this.presetGalleryScroll = 0;
+            } else if ("fest:prev".equals(sub) || "fest:next".equals(sub)) {
+                int total = FireworkRegistry.festivals().size() + 1;
+                this.festivalIndex = "fest:next".equals(sub)
+                        ? (this.festivalIndex + 1) % total
+                        : (this.festivalIndex - 1 + total) % total;
+                this.presetScroll = 0;
+                this.presetGalleryScroll = 0;
+            } else if (sub.startsWith("add:")) {
+                int idx = parseInt(sub.substring(4), -1);
+                if (idx >= 0 && idx < this.filtered.size()) {
+                    pushUndo();
+                    addShot(this.filtered.get(idx));
+                    this.presetGalleryOpen = false;
+                    InteractivePresetPreview.resetDrag();
+                }
+            } else if (sub.startsWith("spawn:")) {
+                int idx = parseInt(sub.substring(6), -1);
+                Minecraft client = Minecraft.getInstance();
+                if (idx >= 0 && idx < this.filtered.size() && client.level != null && client.player != null) {
+                    FireworkPreset preset = this.filtered.get(idx);
+                    Shot previewShot = new Shot(preset.id, 0);
+                    previewShot.scale = 3.0;
+                    previewShot.offY = 10.0;
+                    previewShot.launch = true;
+                    previewShot.sound = true;
+                    ShowRunner.preview(this.show, previewShot, client);
+                    status("已试放烟花：" + preset.zh);
+                } else {
+                    status("请先进入世界");
+                }
+            }
             return;
         }
         if (id.startsWith("ws:")) {

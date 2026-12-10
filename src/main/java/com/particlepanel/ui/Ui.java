@@ -42,39 +42,13 @@ public final class Ui {
         }
     }
 
-    /** Crisp scanline-clipped rounded rectangle fill. */
+    /** Anti-aliased SDF rounded rectangle fill. */
     public static void roundedFill(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int argb) {
-        if (w <= 0 || h <= 0) {
-            return;
-        }
-        int r = Math.min(radius, Math.min(w, h) / 2);
-        if (r <= 0) {
-            g.fill(x, y, x + w, y + h, argb);
-            return;
-        }
-        if (h > r * 2) {
-            g.fill(x, y + r, x + w, y + h - r, argb);
-        }
-        for (int row = 0; row < r; row++) {
-            double dy = r - 0.5 - row;
-            int inset = r - (int) Math.floor(Math.sqrt(Math.max(0.0, r * r - dy * dy)) + 0.25);
-            inset = Math.max(0, Math.min(r, inset));
-            g.fill(x + inset, y + row, x + w - inset, y + row + 1, argb);
-            g.fill(x + inset, y + h - 1 - row, x + w - inset, y + h - row, argb);
-        }
+        RoundedRectRenderer.drawFill(g, x, y, w, h, radius, argb);
     }
 
     public static void roundedFrame(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int fill, int border) {
-        if (w <= 0 || h <= 0) {
-            return;
-        }
-        int r = Math.min(radius, Math.min(w, h) / 2);
-        if ((border >>> 24) > 0 && w >= 2 && h >= 2) {
-            roundedFill(g, x, y, w, h, r, border);
-            roundedFill(g, x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), fill);
-        } else {
-            roundedFill(g, x, y, w, h, r, fill);
-        }
+        RoundedRectRenderer.drawFrame(g, x, y, w, h, radius, fill, border);
     }
 
     public static void frame(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int border) {
@@ -155,6 +129,16 @@ public final class Ui {
         g.fill(x, y, x + 5, y + 1, argb);
         g.fill(x + 1, y + 1, x + 4, y + 2, argb);
         g.fill(x + 2, y + 2, x + 3, y + 3, argb);
+    }
+
+    public static void drawChevron(GuiGraphicsExtractor g, int x, int y, int argb, boolean up) {
+        if (up) {
+            g.fill(x + 2, y, x + 3, y + 1, argb);
+            g.fill(x + 1, y + 1, x + 4, y + 2, argb);
+            g.fill(x, y + 2, x + 5, y + 3, argb);
+        } else {
+            drawDownTriangle(g, x, y, argb);
+        }
     }
 
     public static int textWidth(Font font, String text) {

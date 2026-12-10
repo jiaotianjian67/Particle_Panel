@@ -58,9 +58,17 @@ public final class UiThemeDialog {
     // Slider & 2D picker bounds for smooth click/drag interaction
     private int opTrackX, opTrackY, opTrackW;
     private int radTrackX, radTrackY, radTrackW;
+    private int fontTrackX, fontTrackY, fontTrackW;
     private int svX, svY, svW, svH;
     private int hueX, hueY, hueW, hueH;
-    private int dragTarget; // 0=none, 1=opacity, 2=radius, 3=sv2d, 4=hue
+    private int dragTarget; // 0=none, 1=opacity, 2=radius, 3=sv2d, 4=hue, 5=fontSize
+
+    // Font dropdown drawer state
+    private boolean fontDropdownOpen;
+    private int fontDropdownScroll;
+    private int fontDropdownMaxScroll;
+    private int fontDropX, fontDropY, fontDropW, fontDropH;
+    private int dropListX, dropListY, dropListW, dropListH;
 
     public boolean isOpen() {
         return this.open;
@@ -79,12 +87,14 @@ public final class UiThemeDialog {
         this.editingHex = null;
         this.hexBuffer = "";
         this.dragTarget = 0;
+        this.fontDropdownOpen = false;
         syncHsvFromActiveRgb();
     }
 
     public void close() {
         commitHex();
         this.dragTarget = 0;
+        this.fontDropdownOpen = false;
         this.open = false;
     }
 
@@ -100,8 +110,8 @@ public final class UiThemeDialog {
             syncHsvFromActiveRgb();
         }
 
-        int w = Math.min(448, screenW - 16);
-        int h = Math.min(272, screenH - 16);
+        int w = Math.min(454, screenW - 14);
+        int h = Math.min(290, screenH - 12);
         int x = (screenW - w) / 2;
         int y = (screenH - h) / 2;
 
@@ -135,27 +145,34 @@ public final class UiThemeDialog {
 
         // ---- Left column: Sliders, Font/Density, Color target + swatches, Exclusive options ----
         int ry = topContentY;
-        ry = drawSlider(g, font, cfg, px, ry, leftW, "透明度", s.opacity + "%", (s.opacity - 35) / 65.0, mouseX, mouseY, true);
-        ry = drawSlider(g, font, cfg, px, ry, leftW, "圆角", s.cornerRadius + "px", s.cornerRadius / 8.0, mouseX, mouseY, false);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "透明度", s.opacity + "%", (s.opacity - 35) / 65.0, mouseX, mouseY, 1);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "圆角", s.cornerRadius + "px", s.cornerRadius / 8.0, mouseX, mouseY, 2);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "字号", cfg.fontSizePct() + "%", (cfg.fontSizePct() - 70) / 60.0, mouseX, mouseY, 5);
 
-        // Density + Font selector row
+        // Density + Font dropdown drawer trigger row
         String densTxt = switch (s.density) {
             case 1 -> "标准";
             case 2 -> "宽裕";
             default -> "紧凑";
         };
-        int densW = 62;
+        int densW = 60;
         Ui.button(g, font, px, ry, densW, 13, "尺度:" + densTxt, Ui.hover(mouseX, mouseY, px, ry, densW, 13), true);
         hots.add("theme:density", px, ry, densW, 13);
 
         int fx = px + densW + 4;
         int fw = leftW - densW - 4;
-        Ui.button(g, font, fx, ry, 12, 13, "<", Ui.hover(mouseX, mouseY, fx, ry, 12, 13), true);
-        Ui.button(g, font, fx + fw - 12, ry, 12, 13, ">", Ui.hover(mouseX, mouseY, fx + fw - 12, ry, 12, 13), true);
-        String fontLabel = "字体:" + UiThemeConfig.displayFontName(cfg.fontFamily());
-        Ui.text(g, font, Ui.fit(font, fontLabel, fw - 28), fx + 15, ry + 2, cfg.text());
-        hots.add("theme:font:prev", fx, ry, 12, 13);
-        hots.add("theme:font:next", fx + fw - 12, ry, 12, 13);
+        this.fontDropX = fx;
+        this.fontDropY = ry;
+        this.fontDropW = fw;
+        this.fontDropH = 13;
+        boolean fontHov = Ui.hover(mouseX, mouseY, fx, ry, fw, 13);
+        Ui.roundedFrame(g, fx, ry, fw, 13, cfg.buttonRadius(13),
+                this.fontDropdownOpen ? cfg.btnActiveFill() : cfg.inputBg(fontHov),
+                (this.fontDropdownOpen || fontHov) ? cfg.accent() : cfg.border());
+        String fontLabel = "字体: " + UiThemeConfig.displayFontName(cfg.fontFamily());
+        Ui.text(g, font, Ui.fit(font, fontLabel, fw - 16), fx + 4, ry + Math.max(1, (13 - Ui.lineHeight(font)) / 2), cfg.text());
+        Ui.drawChevron(g, fx + fw - 9, ry + 5, this.fontDropdownOpen ? 0xFFFFFFFF : cfg.textDim(), this.fontDropdownOpen);
+        hots.add("theme:font:toggle", fx, ry, fw, 13);
         ry += 17;
 
         // Target color selector ([主色调] / [副色调]) + quick swatches
@@ -236,35 +253,105 @@ public final class UiThemeDialog {
         hots.add("theme:reset", px, by, 76, 13);
         Ui.button(g, font, x + w - 6 - 58, by, 58, 13, "完成", Ui.hover(mouseX, mouseY, x + w - 6 - 58, by, 58, 13), true, true);
         hots.add("theme:close", x + w - 6 - 58, by, 58, 13);
+
+        // Floating font dropdown drawer rendered LAST so it overlaps all controls cleanly
+        if (this.fontDropdownOpen) {
+            renderFontDropdownDrawer(g, font, cfg, y + h - 6, mouseX, mouseY, hots);
+        }
+    }
+
+    private void renderFontDropdownDrawer(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
+            int dialogBottom, int mouseX, int mouseY, HotSink hots) {
+        List<String> fonts = UiThemeConfig.availableFonts();
+        int rowH = 13;
+        int visibleRows = Math.min(7, Math.max(1, fonts.size()));
+        int dw = Math.max(this.fontDropW, 142);
+        int dh = visibleRows * rowH + 4;
+        int dx = this.fontDropX;
+        int dy = this.fontDropY + this.fontDropH + 2;
+        if (dy + dh > dialogBottom) {
+            dy = Math.max(8, this.fontDropY - dh - 2);
+        }
+        this.dropListX = dx + 1;
+        this.dropListY = dy + 2;
+        this.dropListW = dw - 2;
+        this.dropListH = dh - 4;
+
+        int totalH = fonts.size() * rowH;
+        this.fontDropdownMaxScroll = Math.max(0, totalH - this.dropListH);
+        this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll));
+
+        // Soft backdrop shadow + elevated drawer frame
+        Ui.roundedFill(g, dx + 2, dy + 2, dw, dh, Math.min(5, Math.max(2, cfg.radius())), 0x66000000);
+        Ui.roundedFrame(g, dx, dy, dw, dh, Math.min(4, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
+
+        String currentFam = cfg.fontFamily();
+        int scrollBarW = this.fontDropdownMaxScroll > 0 ? 4 : 0;
+        g.enableScissor(dx + 1, dy + 2, dx + dw - 1, dy + dh - 2);
+        for (int i = 0; i < fonts.size(); i++) {
+            int rowY = this.dropListY + i * rowH - this.fontDropdownScroll;
+            if (rowY + rowH <= this.dropListY || rowY >= this.dropListY + this.dropListH) {
+                continue;
+            }
+            String fam = fonts.get(i);
+            boolean sel = fam.equalsIgnoreCase(currentFam);
+            boolean hov = Ui.hover(mouseX, mouseY, dx + 2, rowY, dw - 4 - scrollBarW, rowH)
+                    && mouseY >= this.dropListY && mouseY < this.dropListY + this.dropListH;
+            if (sel) {
+                g.fill(dx + 2, rowY, dx + dw - 2 - scrollBarW, rowY + rowH, cfg.rowSelectedFill());
+                g.fill(dx + 2, rowY + 1, dx + 4, rowY + rowH - 1, cfg.accent());
+            } else if (hov) {
+                g.fill(dx + 2, rowY, dx + dw - 2 - scrollBarW, rowY + rowH, cfg.rowHoverFill());
+            }
+            String label = UiThemeConfig.displayFontName(fam);
+            Ui.text(g, font, Ui.fit(font, label, dw - 12 - scrollBarW),
+                    dx + 7, rowY + Math.max(1, (rowH - Ui.lineHeight(font)) / 2),
+                    sel || hov ? 0xFFFFFFFF : cfg.text());
+            hots.add("theme:font:pick:" + i, dx + 2, rowY, dw - 4 - scrollBarW, rowH);
+        }
+        g.disableScissor();
+
+        if (this.fontDropdownMaxScroll > 0) {
+            int sbX = dx + dw - 4;
+            int sbY = this.dropListY;
+            int sbH = this.dropListH;
+            g.fill(sbX, sbY, sbX + 2, sbY + sbH, 0x33000000);
+            int thumbH = Math.max(10, sbH * sbH / Math.max(1, totalH));
+            int thumbY = sbY + (sbH - thumbH) * this.fontDropdownScroll / Math.max(1, this.fontDropdownMaxScroll);
+            g.fill(sbX, thumbY, sbX + 2, thumbY + thumbH, cfg.accent2());
+        }
     }
 
     private int drawSlider(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
-            int x, int y, int w, String label, String valueText, double norm, int mouseX, int mouseY, boolean isOpacity) {
-        Ui.text(g, font, label, x, y + 1, cfg.textDim());
-        int trackX = x + 42;
-        int trackW = w - 42 - 36;
+            int x, int y, int w, String label, String valueText, double norm, int mouseX, int mouseY, int dragKind) {
+        Ui.text(g, font, label, x, y + Math.max(1, (12 - Ui.lineHeight(font)) / 2), cfg.textDim());
+        int trackX = x + 40;
+        int trackW = w - 40 - 34;
         int trackY = y + 2;
         int trackH = 8;
-        if (isOpacity) {
+        if (dragKind == 1) {
             this.opTrackX = trackX;
             this.opTrackY = trackY - 2;
             this.opTrackW = trackW;
-        } else {
+        } else if (dragKind == 2) {
             this.radTrackX = trackX;
             this.radTrackY = trackY - 2;
             this.radTrackW = trackW;
+        } else {
+            this.fontTrackX = trackX;
+            this.fontTrackY = trackY - 2;
+            this.fontTrackW = trackW;
         }
         double clamped = Math.max(0.0, Math.min(1.0, norm));
         boolean hov = Ui.hover(mouseX, mouseY, trackX - 2, trackY - 2, trackW + 4, trackH + 4);
-        int activeDrag = isOpacity ? 1 : 2;
         Ui.roundedFrame(g, trackX, trackY, trackW, trackH, Math.min(3, cfg.radius()), cfg.inputBg(false),
-                (hov || this.dragTarget == activeDrag) ? cfg.accent() : cfg.border());
+                (hov || this.dragTarget == dragKind) ? cfg.accent() : cfg.border());
         int fillW = Math.max(2, (int) Math.round((trackW - 2) * clamped));
         Ui.roundedFill(g, trackX + 1, trackY + 1, fillW, trackH - 2, Math.min(2, cfg.radius()), cfg.accent());
         int knobX = trackX + 1 + Math.max(0, Math.min(trackW - 5, (int) Math.round((trackW - 5) * clamped)));
         g.fill(knobX, trackY - 1, knobX + 4, trackY + trackH + 1, 0xFFF2F6FF);
 
-        Ui.text(g, font, valueText, trackX + trackW + 5, y + 1, cfg.text());
+        Ui.text(g, font, valueText, trackX + trackW + 5, y + Math.max(1, (12 - Ui.lineHeight(font)) / 2), cfg.text());
         return y + 15;
     }
 
@@ -337,14 +424,38 @@ public final class UiThemeDialog {
         if (!this.open || button != 0) {
             return false;
         }
+        if (this.fontDropdownOpen) {
+            if (mx >= this.dropListX && mx < this.dropListX + this.dropListW
+                    && my >= this.dropListY && my < this.dropListY + this.dropListH) {
+                int idx = (int) ((my - this.dropListY + this.fontDropdownScroll) / 13.0);
+                List<String> fonts = UiThemeConfig.availableFonts();
+                if (idx >= 0 && idx < fonts.size()) {
+                    UiThemeConfig.get().setFontFamily(fonts.get(idx));
+                }
+                this.fontDropdownOpen = false;
+                return true;
+            }
+            if (mx >= this.fontDropX && mx < this.fontDropX + this.fontDropW
+                    && my >= this.fontDropY && my < this.fontDropY + this.fontDropH) {
+                this.fontDropdownOpen = false;
+                return true;
+            }
+            this.fontDropdownOpen = false;
+            return true;
+        }
         if (inSliderHit(mx, my, this.opTrackX, this.opTrackY, this.opTrackW, 14)) {
             this.dragTarget = 1;
-            applySliderDrag(mx, true);
+            applySliderDrag(mx, 1);
             return true;
         }
         if (inSliderHit(mx, my, this.radTrackX, this.radTrackY, this.radTrackW, 14)) {
             this.dragTarget = 2;
-            applySliderDrag(mx, false);
+            applySliderDrag(mx, 2);
+            return true;
+        }
+        if (inSliderHit(mx, my, this.fontTrackX, this.fontTrackY, this.fontTrackW, 14)) {
+            this.dragTarget = 5;
+            applySliderDrag(mx, 5);
             return true;
         }
         if (mx >= this.svX && mx < this.svX + this.svW && my >= this.svY && my < this.svY + this.svH) {
@@ -360,15 +471,25 @@ public final class UiThemeDialog {
         return false;
     }
 
+    public boolean mouseScrolled(double mx, double my, double scrollY) {
+        if (!this.open || !this.fontDropdownOpen) {
+            return false;
+        }
+        int delta = (int) Math.round(scrollY * 13.0);
+        this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll - delta));
+        return true;
+    }
+
     public boolean mouseDragged(double mx, double my) {
         if (!this.open || this.dragTarget == 0) {
             return false;
         }
         switch (this.dragTarget) {
-            case 1 -> applySliderDrag(mx, true);
-            case 2 -> applySliderDrag(mx, false);
+            case 1 -> applySliderDrag(mx, 1);
+            case 2 -> applySliderDrag(mx, 2);
             case 3 -> applySvPick(mx, my);
             case 4 -> applyHuePick(mx);
+            case 5 -> applySliderDrag(mx, 5);
             default -> {
                 return false;
             }
@@ -383,15 +504,17 @@ public final class UiThemeDialog {
         }
     }
 
-    private void applySliderDrag(double mx, boolean isOpacity) {
-        int tx = isOpacity ? this.opTrackX : this.radTrackX;
-        int tw = Math.max(1, isOpacity ? this.opTrackW : this.radTrackW);
+    private void applySliderDrag(double mx, int dragKind) {
+        int tx = dragKind == 1 ? this.opTrackX : (dragKind == 2 ? this.radTrackX : this.fontTrackX);
+        int tw = Math.max(1, dragKind == 1 ? this.opTrackW : (dragKind == 2 ? this.radTrackW : this.fontTrackW));
         double t = Math.max(0.0, Math.min(1.0, (mx - tx) / tw));
         UiThemeConfig cfg = UiThemeConfig.get();
-        if (isOpacity) {
+        if (dragKind == 1) {
             cfg.current().opacity = (int) Math.round(35 + t * 65.0);
-        } else {
+        } else if (dragKind == 2) {
             cfg.current().cornerRadius = (int) Math.round(t * 8.0);
+        } else {
+            cfg.setFontSizePct((int) Math.round(70.0 + t * 60.0));
         }
         cfg.current().clamp();
     }
@@ -527,6 +650,24 @@ public final class UiThemeDialog {
             syncHsvFromActiveRgb();
             return true;
         }
+        if (id.equals("theme:font:toggle")) {
+            this.fontDropdownOpen = !this.fontDropdownOpen;
+            if (this.fontDropdownOpen) {
+                List<String> fonts = UiThemeConfig.availableFonts();
+                int idx = Math.max(0, fonts.indexOf(cfg.fontFamily()));
+                this.fontDropdownScroll = Math.max(0, (idx - 3) * 13);
+            }
+            return true;
+        }
+        if (id.startsWith("theme:font:pick:")) {
+            int idx = parseIdx(id.substring("theme:font:pick:".length()));
+            List<String> fonts = UiThemeConfig.availableFonts();
+            if (idx >= 0 && idx < fonts.size()) {
+                cfg.setFontFamily(fonts.get(idx));
+            }
+            this.fontDropdownOpen = false;
+            return true;
+        }
         if (id.equals("theme:font:prev") || id.equals("theme:font:next")) {
             List<String> fonts = UiThemeConfig.availableFonts();
             int idx = fonts.indexOf(cfg.fontFamily());
@@ -624,6 +765,10 @@ public final class UiThemeDialog {
             return true;
         }
         if (event.isEscape()) {
+            if (this.fontDropdownOpen) {
+                this.fontDropdownOpen = false;
+                return true;
+            }
             close();
             return true;
         }

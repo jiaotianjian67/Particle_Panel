@@ -84,11 +84,13 @@ public final class UiThemeConfig {
     private static final class PersistModel {
         String activePreset = UiThemePreset.AXIOM.name();
         String fontFamily = "SYSTEM";
+        int fontSizePct = 85;
         Map<String, StyleSettings> presets = new LinkedHashMap<>();
     }
 
     private UiThemePreset activePreset = UiThemePreset.AXIOM;
     private String fontFamily = "SYSTEM";
+    private int fontSizePct = 85;
     private final Map<UiThemePreset, StyleSettings> settings = new LinkedHashMap<>();
     private static List<String> cachedAvailableFonts;
 
@@ -119,6 +121,23 @@ public final class UiThemeConfig {
         save();
     }
 
+    public int fontSizePct() {
+        return Math.max(70, Math.min(130, this.fontSizePct));
+    }
+
+    public void setFontSizePct(int pct) {
+        this.fontSizePct = Math.max(70, Math.min(130, pct));
+    }
+
+    public void setFontSizePctAndSave(int pct) {
+        setFontSizePct(pct);
+        save();
+    }
+
+    public float fontSizeLogical() {
+        return 8.5f * fontSizePct() / 100.0f;
+    }
+
     public static List<String> availableFonts() {
         if (cachedAvailableFonts != null) {
             return cachedAvailableFonts;
@@ -133,7 +152,7 @@ public final class UiThemeConfig {
             }
             String[] preferred = {
                     "Microsoft YaHei UI", "Microsoft YaHei", "DengXian", "SimHei", "SimSun",
-                    "KaiTi", "FangSong", "Segoe UI", "Consolas", "Arial",
+                    "KaiTi", "FangSong", "Segoe UI", "Consolas", "Cascadia Code", "JetBrains Mono", "Arial",
                     "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC"
             };
             for (String p : preferred) {
@@ -142,7 +161,7 @@ public final class UiThemeConfig {
                 }
             }
             for (String n : names) {
-                if (list.size() >= 18) {
+                if (list.size() >= 36) {
                     break;
                 }
                 if (!n.startsWith("@") && !n.contains("Emoji") && !n.contains("Symbol") && !list.contains(n)) {
@@ -188,6 +207,7 @@ public final class UiThemeConfig {
     public void resetCurrent() {
         this.settings.put(this.activePreset, StyleSettings.defaultsFor(this.activePreset));
         this.fontFamily = "SYSTEM";
+        this.fontSizePct = 85;
         save();
     }
 
@@ -398,6 +418,9 @@ public final class UiThemeConfig {
                 if (loaded.fontFamily != null && !loaded.fontFamily.isBlank()) {
                     this.fontFamily = loaded.fontFamily;
                 }
+                if (loaded.fontSizePct >= 70 && loaded.fontSizePct <= 130) {
+                    this.fontSizePct = loaded.fontSizePct;
+                }
                 if (loaded.presets != null) {
                     for (UiThemePreset p : UiThemePreset.values()) {
                         StyleSettings s = loaded.presets.get(p.name());
@@ -420,6 +443,7 @@ public final class UiThemeConfig {
             PersistModel model = new PersistModel();
             model.activePreset = this.activePreset.name();
             model.fontFamily = fontFamily();
+            model.fontSizePct = fontSizePct();
             for (UiThemePreset p : UiThemePreset.values()) {
                 StyleSettings s = this.settings.get(p);
                 if (s != null) {

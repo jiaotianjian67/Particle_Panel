@@ -205,6 +205,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         try {
             PresetPreviewAtlas.beginFrame();
+            SystemFontRenderer.beginFrame();
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
@@ -804,12 +805,12 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     private void drawPresetGallery(GuiGraphicsExtractor g) {
         UiThemeConfig cfg = Ui.theme();
-        int w = Math.min(436, this.width - 16);
-        int h = Math.min(256, this.height - 16);
+        int w = Math.min(470, this.width - 14);
+        int h = Math.min(272, this.height - 14);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
         Ui.roundedFrame(g, x, y, w, h, Math.min(6, Math.max(2, cfg.radius())), cfg.panelBgElevated(), cfg.accent());
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "粒子预设图库（子页面）", true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "粒子预设图库 · 按住预览图可 3D 拖拽旋转（双击复位）", true);
 
         // Category tabs inside sub-page
         int ty = y + 18;
@@ -830,10 +831,10 @@ public class PanelScreen extends Screen implements ViewportScreen {
         this.presetGalleryY = gridY;
         this.presetGalleryH = gridH;
 
-        int cols = Math.max(2, Math.min(3, (w - 16) / 132));
+        int cols = Math.max(2, Math.min(3, (w - 16) / 138));
         int gap = 5;
         int cardW = (w - 14 - gap * (cols - 1)) / cols;
-        int cardH = 88;
+        int cardH = 96;
         int rows = (list.size() + cols - 1) / cols;
         int totalH = rows * (cardH + gap);
         this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
@@ -841,6 +842,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.presetGalleryScroll = this.presetGalleryMaxScroll;
         }
 
+        InteractivePresetPreview.beginGalleryRender();
         g.enableScissor(x + 4, gridY, x + w - 4, gridY + gridH);
         for (int i = 0; i < list.size(); i++) {
             PresetKind kind = list.get(i);
@@ -855,13 +857,14 @@ public class PanelScreen extends Screen implements ViewportScreen {
             Ui.roundedFrame(g, cx, cy, cardW, cardH, Math.min(4, cfg.radius()),
                     hov ? cfg.panelBgElevated() : cfg.panelBg(), hov ? cfg.accent() : cfg.border());
             int imgW = cardW - 8;
-            int imgH = 48;
-            PresetPreviewAtlas.drawParticle(g, kind, cx + 4, cy + 4, imgW, imgH);
-            Ui.text(g, this.font, Ui.fit(this.font, kind.zh + " · " + kind.en, cardW - 8), cx + 4, cy + 55, cfg.text());
+            int imgH = 54;
+            boolean imgHov = isHover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            InteractivePresetPreview.drawParticle(g, this.font, kind, i, cx + 4, cy + 4, imgW, imgH, imgHov);
+            Ui.text(g, this.font, Ui.fit(this.font, kind.zh + " · " + kind.en, cardW - 8), cx + 4, cy + 61, cfg.text());
             Ui.text(g, this.font, "R:" + Ui.fmt(kind.scale, 1) + "  N:" + kind.count + "  " + kind.life + "t",
-                    cx + 4, cy + 64, cfg.textDim());
+                    cx + 4, cy + 71, cfg.textDim());
             int bw = (cardW - 12) / 2;
-            int by = cy + 74;
+            int by = cy + 82;
             Ui.button(g, this.font, cx + 4, by, bw, 11, "预览效果", isHover(cx + 4, by, bw, 11), true);
             Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+ 添加层", isHover(cx + 8 + bw, by, bw, 11), true, true);
             hot("pgal:spawn:" + kind.ordinal(), cx + 4, by, bw, 11);
@@ -900,6 +903,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (this.presetGalleryOpen) {
+            if (InteractivePresetPreview.mouseClicked(mx, my, event.button(), doubleClick)) {
+                return true;
+            }
             if (event.button() != 0) {
                 return true;
             }
@@ -947,6 +953,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
+        if (this.presetGalleryOpen && InteractivePresetPreview.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
         if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
             return true;
         }
@@ -956,6 +965,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         this.themeDialog.mouseReleased();
+        InteractivePresetPreview.mouseReleased();
         if (this.viewport.mouseReleased(event)) {
             return true;
         }
@@ -973,7 +983,11 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.presetGalleryScroll = clamp(this.presetGalleryScroll - delta, 0, this.presetGalleryMaxScroll);
             return true;
         }
-        if (this.helpOpen || this.themeDialog.isOpen()) {
+        if (this.themeDialog.isOpen()) {
+            this.themeDialog.mouseScrolled(x, y, scrollY);
+            return true;
+        }
+        if (this.helpOpen) {
             return true;
         }
         if (this.mouseInPreset()) {
@@ -1061,6 +1075,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 this.themeDialog.close();
             }
             this.presetGalleryOpen = false;
+            InteractivePresetPreview.resetDrag();
             this.loadOpen = false;
             this.helpOpen = false;
             ParticlePanelClient.markClosedByKey();
@@ -1076,6 +1091,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
         if (event.isEscape()) {
             if (this.presetGalleryOpen) {
                 this.presetGalleryOpen = false;
+                InteractivePresetPreview.resetDrag();
                 return true;
             }
             if (this.loadOpen) {

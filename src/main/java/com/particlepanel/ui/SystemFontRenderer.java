@@ -3,6 +3,7 @@
 package com.particlepanel.ui;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
@@ -20,33 +21,36 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /**
- * Supersampled system TrueType font renderer backed by a cached white-alpha
- * {@link LinearDynamicTexture} atlas. Uses the OS default UI font by default and
- * switches live when the user picks another installed font or falls back to
- * Minecraft's built-in font.
+ * Supersampled glyph-level system TrueType font renderer backed by a cached white-alpha
+ * {@link LinearDynamicTexture} atlas.
+ *
+ * <p>Individual Unicode code points are rasterized once into the atlas rather than whole strings,
+ * and atlas resets only happen inside {@link #beginFrame()} before any UI draw calls queue UVs,
+ * completely eliminating text flickering while dragging dynamic values or colors.</p>
  */
 public final class SystemFontRenderer {
     private static final int ATLAS_SIZE = 1024;
-    private static final float LOGICAL_FONT_SIZE = 8.75f;
+    private static final int SCRATCH_SIZE = 128;
+    private static final int GLYPH_PAD = 2;
     private static final Identifier ATLAS_ID = Identifier.fromNamespaceAndPath("particlepanel", "system_font_atlas");
 
-    private static final class Entry {
+    private static final class Glyph {
         final int u;
         final int v;
         final int physW;
         final int physH;
-        final int logicalW;
-        final int logicalH;
-        final int drawOffsetY;
+        final int physOffsetX;
+        final int physOffsetY;
+        final float physAdvance;
 
-        Entry(int u, int v, int physW, int physH, int logicalW, int logicalH, int drawOffsetY) {
+        Glyph(int u, int v, int physW, int physH, int physOffsetX, int physOffsetY, float physAdvance) {
             this.u = u;
             this.v = v;
             this.physW = physW;
             this.physH = physH;
-            this.logicalW = logicalW;
-            this.logicalH = logicalH;
-            this.drawOffsetY = drawOffsetY;
+            this.physOffsetX = physOffsetX;
+            this.physOffsetY = physOffsetY;
+            this.physAdvance = physAdvance;
         }
     }
 
@@ -54,15 +58,22 @@ public final class SystemFontRenderer {
     private static NativeImage atlasImage;
     private static boolean textureRegistered;
     private static boolean dirty;
+    private static boolean pendingReset;
+    private static boolean frameHasDrawn;
     private static boolean awtUnavailable;
 
-    private static final Map<String, Entry> CACHE = new HashMap<>();
+    private static final Map<Integer, Glyph> GLYPHS = new HashMap<>();
     private static final Map<String, Integer> WIDTH_CACHE = new HashMap<>();
 
     private static String activeFamilyKey = "";
     private static int activeOversample = 2;
+    private static int activeFontSizePct = -1;
+    private static int atlasResetCount;
+
     private static java.awt.Font awtFont;
+    private static java.awt.Font cjkFallbackFont;
     private static FontMetrics scratchMetrics;
+    private static FontMetrics fallbackMetrics;
     private static BufferedImage scratchImg;
     private static Graphics2D scratchG2;
 
@@ -81,21 +92,63 @@ public final class SystemFontRenderer {
         return !"MINECRAFT".equalsIgnoreCase(fam);
     }
 
+    /**
+     * Must be called once at the start of screen rendering before any text draw calls.
+     * Applies pending font/size/scale changes and atlas clears before UVs are queued.
+     */
+    public static void beginFrame() {
+        frameHasDrawn = false;
+        if (!useSystemFont()) {
+            return;
+        }
+        if (pendingReset) {
+            pendingReset = false;
+            resetAtlas();
+        }
+        ensureFontState(true);
+        if (dirty && texture != null) {
+            texture.upload();
+            dirty = false;
+        }
+    }
+
+    public static int lineHeight(Font fallback) {
+        UiThemeConfig cfg = UiThemeConfig.get();
+        if (!useSystemFont()) {
+            int base = fallback == null ? 9 : fallback.lineHeight;
+            return Math.max(6, Math.round(base * (cfg.fontSizePct() / 100.0f)));
+        }
+        return Math.max(6, Math.round(cfg.fontSizeLogical() * 1.10f));
+    }
+
     public static int width(Font fallback, String text) {
         if (text == null || text.isEmpty()) {
             return 0;
         }
+        UiThemeConfig cfg = UiThemeConfig.get();
         if (!useSystemFont()) {
-            return fallback == null ? text.length() * 6 : fallback.width(text);
+            int baseW = fallback == null ? text.length() * 6 : fallback.width(text);
+            return Math.max(1, Math.round(baseW * (cfg.fontSizePct() / 100.0f)));
         }
-        if (!ensureFontState()) {
+        if (!ensureFontState(false)) {
             return fallback == null ? text.length() * 6 : fallback.width(text);
         }
         Integer cached = WIDTH_CACHE.get(text);
         if (cached != null) {
             return cached;
         }
-        int w = Math.max(1, (int) Math.ceil(scratchMetrics.stringWidth(text) / (double) activeOversample));
+        float totalPhys = 0f;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            Glyph g = GLYPHS.get(cp);
+            if (g != null) {
+                totalPhys += g.physAdvance;
+            } else {
+                totalPhys += measureAdvancePhys(cp);
+            }
+        }
+        int w = Math.max(1, (int) Math.ceil(totalPhys / activeOversample));
         if (WIDTH_CACHE.size() > 4096) {
             WIDTH_CACHE.clear();
         }
@@ -103,75 +156,131 @@ public final class SystemFontRenderer {
         return w;
     }
 
-    public static int lineHeight(Font fallback) {
-        if (!useSystemFont()) {
-            return fallback == null ? 9 : fallback.lineHeight;
-        }
-        return 9;
-    }
-
     public static void draw(GuiGraphicsExtractor g, Font fallback, String text, int x, int y, int argb, boolean shadow) {
         if (text == null || text.isEmpty() || (argb >>> 24) == 0) {
             return;
         }
-        if (!useSystemFont() || !ensureFontState() || !ensureAtlasTexture()) {
+        UiThemeConfig cfg = UiThemeConfig.get();
+        if (!useSystemFont() || !ensureFontState(false) || !ensureAtlasTexture()) {
             if (fallback != null) {
-                g.text(fallback, text, x, y, argb, shadow);
+                float mcScale = cfg.fontSizePct() / 100.0f;
+                if (Math.abs(mcScale - 1.0f) < 0.02f) {
+                    g.text(fallback, text, x, y, argb, shadow);
+                } else {
+                    g.pose().pushMatrix();
+                    g.pose().translate((float) x, (float) y);
+                    g.pose().scale(mcScale, mcScale);
+                    g.text(fallback, text, 0, 0, argb, shadow);
+                    g.pose().popMatrix();
+                }
             }
             return;
         }
-        Entry e = CACHE.get(text);
-        if (e == null) {
-            e = rasterizeAndPack(text);
-            if (e == null) {
-                if (fallback != null) {
-                    g.text(fallback, text, x, y, argb, shadow);
+
+        // Rasterize any missing code points into free atlas pixels first
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (!GLYPHS.containsKey(cp)) {
+                Glyph created = rasterizeGlyph(cp);
+                if (created == null && pendingReset) {
+                    break;
                 }
-                return;
             }
         }
+
         if (dirty) {
             texture.upload();
             dirty = false;
         }
-        int dy = y + e.drawOffsetY;
+
+        float inv = 1.0f / activeOversample;
         if (shadow) {
             int alpha = (argb >>> 24) & 0xFF;
             int shadowCol = ((Math.max(40, alpha * 2 / 3)) << 24) | 0x05070B;
-            g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, x + 1, dy + 1,
-                    (float) e.u, (float) e.v, e.logicalW, e.logicalH,
-                    e.physW, e.physH, ATLAS_SIZE, ATLAS_SIZE, shadowCol);
+            g.pose().pushMatrix();
+            g.pose().translate((float) (x + 1), (float) (y + 1));
+            g.pose().scale(inv, inv);
+            drawGlyphRun(g, text, shadowCol);
+            g.pose().popMatrix();
         }
-        g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, x, dy,
-                (float) e.u, (float) e.v, e.logicalW, e.logicalH,
-                e.physW, e.physH, ATLAS_SIZE, ATLAS_SIZE, argb);
+
+        g.pose().pushMatrix();
+        g.pose().translate((float) x, (float) y);
+        g.pose().scale(inv, inv);
+        drawGlyphRun(g, text, argb);
+        g.pose().popMatrix();
+        frameHasDrawn = true;
     }
 
-    private static boolean ensureFontState() {
+    private static void drawGlyphRun(GuiGraphicsExtractor g, String text, int argb) {
+        float penX = 0f;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            Glyph gl = GLYPHS.get(cp);
+            if (gl == null) {
+                penX += measureAdvancePhys(cp);
+                continue;
+            }
+            if (gl.physW > 0 && gl.physH > 0) {
+                int gx = Math.round(penX) + gl.physOffsetX;
+                int gy = gl.physOffsetY;
+                g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, gx, gy,
+                        (float) gl.u, (float) gl.v, gl.physW, gl.physH,
+                        gl.physW, gl.physH, ATLAS_SIZE, ATLAS_SIZE, argb);
+            }
+            penX += gl.physAdvance;
+        }
+    }
+
+    private static float measureAdvancePhys(int cp) {
+        if (scratchMetrics == null) {
+            return activeOversample * 5.0f;
+        }
+        java.awt.Font f = (awtFont != null && awtFont.canDisplay(cp)) ? awtFont : cjkFallbackFont;
+        FontMetrics fm = (f == awtFont || fallbackMetrics == null) ? scratchMetrics : fallbackMetrics;
+        return Math.max(1f, (float) fm.charWidth(cp));
+    }
+
+    private static boolean ensureFontState(boolean allowResetNow) {
         if (awtUnavailable) {
             return false;
         }
+        UiThemeConfig cfg = UiThemeConfig.get();
         Minecraft client = Minecraft.getInstance();
         int os = 2;
         if (client != null && client.getWindow() != null) {
             os = Math.max(2, Math.min(4, (int) Math.ceil(client.getWindow().getGuiScale())));
         }
-        String fam = UiThemeConfig.get().fontFamily();
-        if (awtFont != null && fam.equals(activeFamilyKey) && os == activeOversample && scratchMetrics != null) {
+        String fam = cfg.fontFamily();
+        int sizePct = cfg.fontSizePct();
+        if (awtFont != null && fam.equals(activeFamilyKey) && os == activeOversample
+                && sizePct == activeFontSizePct && scratchMetrics != null) {
+            return true;
+        }
+        // Only apply font/size/scale rebuild before frame draws (or first init) to prevent mid-frame UV mismatch
+        if (awtFont != null && frameHasDrawn && !allowResetNow) {
+            pendingReset = true;
             return true;
         }
         try {
             activeFamilyKey = fam;
             activeOversample = os;
+            activeFontSizePct = sizePct;
+            int physSize = Math.max(10, Math.round(cfg.fontSizeLogical() * os));
             String resolved = resolveSystemFamily(fam);
-            awtFont = new java.awt.Font(resolved, java.awt.Font.PLAIN, Math.round(LOGICAL_FONT_SIZE * os));
+            String cjkName = resolveCjkFallbackFamily();
+            awtFont = new java.awt.Font(resolved, java.awt.Font.PLAIN, physSize);
+            cjkFallbackFont = new java.awt.Font(cjkName, java.awt.Font.PLAIN, physSize);
             if (scratchImg == null) {
-                scratchImg = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                scratchImg = new BufferedImage(SCRATCH_SIZE, SCRATCH_SIZE, BufferedImage.TYPE_INT_ARGB);
                 scratchG2 = scratchImg.createGraphics();
             }
             configureHints(scratchG2);
             scratchG2.setFont(awtFont);
-            scratchMetrics = scratchG2.getFontMetrics();
+            scratchMetrics = scratchG2.getFontMetrics(awtFont);
+            fallbackMetrics = scratchG2.getFontMetrics(cjkFallbackFont);
             resetAtlas();
             return true;
         } catch (Throwable t) {
@@ -184,6 +293,10 @@ public final class SystemFontRenderer {
         if (fam != null && !fam.isBlank() && !"SYSTEM".equalsIgnoreCase(fam)) {
             return fam;
         }
+        return resolveCjkFallbackFamily();
+    }
+
+    private static String resolveCjkFallbackFamily() {
         try {
             String[] names = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
             Set<String> installed = new HashSet<>(names.length);
@@ -222,6 +335,7 @@ public final class SystemFontRenderer {
         }
         if (atlasImage == null) {
             atlasImage = new NativeImage(ATLAS_SIZE, ATLAS_SIZE, true);
+            atlasImage.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE, 0);
         }
         if (texture == null) {
             texture = new LinearDynamicTexture("particlepanel_system_font", atlasImage);
@@ -233,71 +347,88 @@ public final class SystemFontRenderer {
     }
 
     private static void resetAtlas() {
-        CACHE.clear();
+        GLYPHS.clear();
         WIDTH_CACHE.clear();
         packX = 1;
         packY = 1;
         rowHeight = 0;
+        atlasResetCount++;
         if (atlasImage != null) {
             atlasImage.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE, 0);
             dirty = true;
         }
     }
 
-    private static Entry rasterizeAndPack(String text) {
-        if (text.length() > 160 || scratchMetrics == null || atlasImage == null) {
+    private static Glyph rasterizeGlyph(int cp) {
+        if (scratchMetrics == null || atlasImage == null || scratchG2 == null || scratchImg == null) {
             return null;
         }
-        int strW = Math.max(1, scratchMetrics.stringWidth(text));
-        int physW = Math.min(ATLAS_SIZE - 4, strW + activeOversample * 2);
-        int ascent = scratchMetrics.getAscent();
-        int physH = Math.max(activeOversample * 4, scratchMetrics.getHeight() + 2);
-        if (physW <= 0 || physH <= 0 || physH > 200) {
+        java.awt.Font fontToUse = (awtFont != null && awtFont.canDisplay(cp)) ? awtFont : cjkFallbackFont;
+        if (fontToUse == null) {
             return null;
+        }
+        FontMetrics fm = (fontToUse == awtFont || fallbackMetrics == null) ? scratchMetrics : fallbackMetrics;
+        String ch = new String(Character.toChars(cp));
+        float advance = Math.max(1f, (float) fm.getStringBounds(ch, scratchG2).getWidth());
+        if (Character.isWhitespace(cp)) {
+            Glyph space = new Glyph(0, 0, 0, 0, 0, 0, advance);
+            GLYPHS.put(cp, space);
+            return space;
         }
 
-        if (packX + physW + 1 >= ATLAS_SIZE) {
+        int drawMargin = GLYPH_PAD + 3;
+        int cellW = Math.min(SCRATCH_SIZE, Math.max(6, (int) Math.ceil(advance) + drawMargin * 2));
+        int cellH = Math.min(SCRATCH_SIZE, Math.max(activeOversample * 4, fm.getHeight() + GLYPH_PAD * 2 + 2));
+
+        if (packX + cellW + 1 >= ATLAS_SIZE) {
             packX = 1;
             packY += rowHeight + 1;
             rowHeight = 0;
         }
-        if (packY + physH + 1 >= ATLAS_SIZE) {
-            resetAtlas();
-            if (packX + physW + 1 >= ATLAS_SIZE || packY + physH + 1 >= ATLAS_SIZE) {
-                return null;
-            }
+        if (packY + cellH + 1 >= ATLAS_SIZE) {
+            // Never reset mid-frame! Queue reset cleanly for the next beginFrame().
+            pendingReset = true;
+            return null;
         }
 
-        BufferedImage img = new BufferedImage(physW, physH, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g2 = img.createGraphics();
-        configureHints(g2);
-        g2.setFont(awtFont);
-        g2.setColor(Color.WHITE);
-        g2.drawString(text, 0, ascent + 1);
-        g2.dispose();
+        scratchG2.setComposite(AlphaComposite.Clear);
+        scratchG2.fillRect(0, 0, cellW, cellH);
+        scratchG2.setComposite(AlphaComposite.SrcOver);
+        configureHints(scratchG2);
+        scratchG2.setFont(fontToUse);
+        scratchG2.setColor(Color.WHITE);
+        int baseDrawY = GLYPH_PAD + fm.getAscent();
+        scratchG2.drawString(ch, drawMargin, baseDrawY);
 
         int u = packX;
         int v = packY;
-        for (int py = 0; py < physH; py++) {
-            for (int px = 0; px < physW; px++) {
-                int argb = img.getRGB(px, py);
+        for (int py = 0; py < cellH; py++) {
+            for (int px = 0; px < cellW; px++) {
+                int argb = scratchImg.getRGB(px, py);
                 int a = (argb >>> 24) & 0xFF;
                 atlasImage.setPixel(u + px, v + py, a == 0 ? 0 : ((a << 24) | 0xFFFFFF));
             }
         }
-        packX += physW + 1;
-        rowHeight = Math.max(rowHeight, physH);
+        packX += cellW + 1;
+        rowHeight = Math.max(rowHeight, cellH);
         dirty = true;
 
-        int logicalW = Math.max(1, (int) Math.round(physW / (double) activeOversample));
-        int logicalH = Math.max(1, (int) Math.round(physH / (double) activeOversample));
-        int drawOffsetY = Math.round((9.0f - logicalH) * 0.5f);
+        int logicalH = lineHeight(null);
+        int unifiedBaselinePhys = Math.round((logicalH * activeOversample - scratchMetrics.getHeight()) * 0.5f)
+                + scratchMetrics.getAscent();
+        int physOffsetY = unifiedBaselinePhys - baseDrawY;
+        int physOffsetX = -drawMargin;
 
-        Entry e = new Entry(u, v, physW, physH, logicalW, logicalH, drawOffsetY);
-        CACHE.put(text, e);
-        if (!WIDTH_CACHE.containsKey(text)) {
-            WIDTH_CACHE.put(text, Math.max(1, (int) Math.ceil(strW / (double) activeOversample)));
-        }
-        return e;
+        Glyph glyph = new Glyph(u, v, cellW, cellH, physOffsetX, physOffsetY, advance);
+        GLYPHS.put(cp, glyph);
+        return glyph;
+    }
+
+    public static int devAtlasResetCount() {
+        return atlasResetCount;
+    }
+
+    public static int devGlyphCount() {
+        return GLYPHS.size();
     }
 }
