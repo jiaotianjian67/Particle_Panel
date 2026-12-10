@@ -50,7 +50,7 @@
 
 ### 📦 Latest Release
 
-- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.6.0+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.7.1+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - Each release provides:
   - `particlepanel-<version>+26.1.2.jar` — Universal mod jar (client + server)
   - `SHA256SUMS.txt` — Checksum file
@@ -69,7 +69,7 @@
 1. Place these three jars into your `mods/` folder:
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.6.0+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
+   - `particlepanel-1.7.1+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
 2. **Singleplayer**: Launch the Minecraft `26.1.2` Fabric client directly.
 3. **Multiplayer Server Show Playback** (`environment: "*"`):
    - Client-side particle previews work when installed on the client only.
@@ -115,6 +115,12 @@
 <a id="features"></a>
 
 ## ✨ Features
+
+### 0. 🖥️ Axiom-Style 3D Viewport Workspace & Theme Engine (`v1.7.1`)
+- **Edge-Docked Live Viewport**: Left preset library, right inspector, bottom timeline/layers dock, and a 100% transparent live 3D world in the center; Particle Panel & Fireworks Show share one smooth viewport across parallel top tabs, with `Tab` to hide all HUDs/held items/block outlines and multi-layer `P` toggle-close from any modal sub-page.
+- **Free Editor Camera & Matte 3D Gizmos**: Launches directly from exact player eye position (`eyeDist=0.00`, Voxy LOD-safe) with Orbit/Pan/Fly/Focus/Modal Grab controls and interactive parabolic firework editing (move Launch & Burst together by default, hold `Alt` for single endpoint, `Ctrl` for `0.5`-block snap).
+- **5 Customizable Themes & Analytical SDF Corners**: `Axiom` (default), `VS`, `VS Code`, `Google`, and `Win Tile` with opacity/radius/font-size (`100%` baseline) sliders, a live **2D HSV picker**, 4× oversampled concentric SDF rounded corners, and a zero-flicker Unicode HiDPI font engine (36-font dropdown drawer + optical vertical centering).
+- **Real-Time Interactive 3D Galleries**: Both Particle and Firework libraries feature interactive 3D preset galleries with left-drag 3D orbit, double-click reset, live mini 3D axis gizmo, auditioning, and one-click add.
 
 ### 1. 🎆 Fireworks Show Editor (634 Presets)
 - **Massive Preset Library**: **59 shell families** × 2–5 palettes (**194 regular presets**) + **22 festivals** × 20 themed presets (**440 festival presets**) = **634 presets total**.
@@ -212,6 +218,7 @@ Click **Export (导出)** at the bottom of the Fireworks Show Editor to turn any
 
 ## 📋 Changelog
 
+- **v1.7.1**: **Visual Polish & UI/Motion Overhaul** — Introduces an Axiom-style edge-docked 3D viewport workspace, detached Voxy-safe free camera, matte 3D XYZ gizmos & parabolic launch/burst editing; 5 customizable themes (`Axiom` default / `VS` / `VS Code` / `Google` / `Win Tile`), opacity/radius/font-size sliders & 2D HSV picker; 4× oversampled SDF concentric corners, zero-flicker Unicode HiDPI font engine (36-font drawer + optical centering), real-time interactive 3D Particle & Firework galleries, full HUD/held-item hiding, and multi-layer `P` close.
 - **v1.6.0**: Full-brightness palettes with near-zero star decay and 55% twinkle floor; Perlin noise on star velocity/color and text dot-matrices; slight-arc flat patterns; randomized AI show shot parameters; file-chooser browse button for export path; fixed `Shot.copy()` copying `effects`.
 
 <details>
