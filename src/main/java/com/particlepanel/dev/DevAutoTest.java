@@ -161,7 +161,7 @@ public final class DevAutoTest {
                     ticks = 0;
                     return;
                 }
-                if (ticks < 2) {
+                if (ticks < 3) {
                     return;
                 }
                 ticks = 0;
@@ -558,7 +558,7 @@ public final class DevAutoTest {
                 }
             }
             case 2 -> {
-                if (ticks < 2) {
+                if (ticks < 3) {
                     return;
                 }
                 ticks = 0;
@@ -1306,9 +1306,82 @@ public final class DevAutoTest {
             }
             case 35 -> {
                 if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    com.particlepanel.ui.UiThemeConfig tcfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int panelR = tcfg.panelRadius();
+                    int topHeaderR = tcfg.topHeaderRadius();
+                    int cardR = tcfg.cardRadius();
+                    int btnR = tcfg.buttonRadius(12);
+                    int microR = tcfg.microRadius(8);
+                    boolean radiiOk = panelR == 6 && topHeaderR == 5 && cardR == 4 && btnR == 4 && microR == 2;
+                    log("viewport concentricRadiiOk=" + radiiOk + " panel=" + panelR + " header=" + topHeaderR
+                            + " card=" + cardR + " btn=" + btnR + " micro=" + microR);
+                    if (!radiiOk) {
+                        log("viewport FAIL: concentric radius check failed");
+                        done = true;
+                        return;
+                    }
                     shot(client, "viewport_theme_radius6.png");
-                    com.particlepanel.ui.UiThemeConfig.get().current().cornerRadius = 0;
-                    // Multi-layer P toggle close check: keep themeDialog open and press P directly!
+                    tcfg.current().cornerRadius = 0;
+                    ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+
+                    com.particlepanel.ui.UiLayoutConfig lcfg = com.particlepanel.ui.UiLayoutConfig.get();
+                    com.particlepanel.ui.UiLayoutConfig.PanelPlacement ins =
+                            lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR);
+                    ins.zone = com.particlepanel.ui.UiLayoutConfig.DockZone.FLOATING;
+                    ins.anchor = com.particlepanel.ui.UiLayoutConfig.AnchorPoint.TOP_RIGHT;
+                    ins.relOffsetX = -0.04;
+                    ins.relOffsetY = 0.05;
+                    ins.widthFrac = 0.22;
+                    ins.heightFrac = 0.45;
+                    ins.collapsed = false;
+                    phase = 36;
+                    ticks = 0;
+                }
+            }
+            case 36 -> {
+                if (ticks > 12 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_v172_custom_float.png");
+                    boolean layOpen = ps.devClick("vp:layout");
+                    log("viewport layoutDialogOpened=" + layOpen);
+                    if (!layOpen) {
+                        log("viewport FAIL: layout dialog open failed");
+                        done = true;
+                        return;
+                    }
+                    phase = 37;
+                    ticks = 0;
+                }
+            }
+            case 37 -> {
+                if (ticks > 5 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    ps.devClick("layout:save:0");
+                    phase = 38;
+                    ticks = 0;
+                }
+            }
+            case 38 -> {
+                if (ticks > 4 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_v172_layout_dialog.png");
+                    com.particlepanel.ui.UiLayoutConfig lcfg = com.particlepanel.ui.UiLayoutConfig.get();
+                    ps.devClick("layout:reset");
+                    boolean resetOk = lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR).zone
+                            == com.particlepanel.ui.UiLayoutConfig.DockZone.RIGHT;
+                    ps.devClick("layout:load:0");
+                    com.particlepanel.ui.UiLayoutConfig.PanelPlacement loadedIns =
+                            lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR);
+                    boolean loadOk = loadedIns.zone == com.particlepanel.ui.UiLayoutConfig.DockZone.FLOATING
+                            && loadedIns.anchor == com.particlepanel.ui.UiLayoutConfig.AnchorPoint.TOP_RIGHT
+                            && Math.abs(loadedIns.widthFrac - 0.22) < 0.01;
+                    ps.devClick("layout:clear:0");
+                    ps.devClick("layout:reset");
+                    boolean layoutPresetsOk = resetOk && loadOk;
+                    log("viewport layoutPresetsOk=" + layoutPresetsOk + " resetOk=" + resetOk + " loadOk=" + loadOk);
+                    if (!layoutPresetsOk) {
+                        log("viewport FAIL: layout preset round-trip failed");
+                        done = true;
+                        return;
+                    }
+                    // Multi-layer P toggle close check from layout modal
                     ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;
                     ticks = 0;

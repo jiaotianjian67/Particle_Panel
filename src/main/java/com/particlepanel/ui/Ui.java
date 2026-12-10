@@ -87,11 +87,15 @@ public final class Ui {
      * Draws an Axiom-style ImGui header strip (`▼ Title`) or equivalent style header for a dock/section.
      */
     public static void dockHeader(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String title, boolean active) {
+        dockHeader(g, font, x, y, w, h, title, active, false);
+    }
+
+    public static void dockHeader(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String title, boolean active, boolean draggableGrip) {
         UiThemeConfig cfg = theme();
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
         int bg = cfg.headerBg(active);
-        int r = Math.min(cfg.innerRadius(cfg.panelRadius()), Math.max(0, h / 2));
+        int r = Math.min(cfg.topHeaderRadius(), Math.max(0, h / 2));
         RoundedRectRenderer.drawTopRoundedFill(g, x, y, w, h, r, bg);
         int stripeInset = Math.max(0, r / 2);
         if (preset == UiThemePreset.VS && s.vsTabTopBar && w > stripeInset * 2 + 2) {
@@ -101,6 +105,15 @@ public final class Ui {
         }
         boolean arrow = preset == UiThemePreset.AXIOM ? s.axiomDisclosureArrows : (preset == UiThemePreset.VS || preset == UiThemePreset.VSCODE);
         int tx = x + Math.max(4, Math.min(8, r)) + (preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe ? 2 : 0);
+        if (draggableGrip && w > 28) {
+            int gripColor = active ? 0xAAD9E4F5 : 0x77A5B4CC;
+            int gy = y + Math.max(2, (h - 5) / 2);
+            for (int row = 0; row < 3; row++) {
+                g.fill(tx, gy + row * 2, tx + 1, gy + row * 2 + 1, gripColor);
+                g.fill(tx + 2, gy + row * 2, tx + 3, gy + row * 2 + 1, gripColor);
+            }
+            tx += 6;
+        }
         if (arrow) {
             drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD9E4F5);
             tx += 7;
@@ -114,8 +127,8 @@ public final class Ui {
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
         if (preset == UiThemePreset.AXIOM && s.axiomBlueHeaders) {
-            RoundedRectRenderer.drawFill(g, x, y, w, h, Math.min(cfg.controlRadius(h), 4), cfg.headerBg(false));
-            int tx = x + 3;
+            RoundedRectRenderer.drawFill(g, x, y, w, h, cfg.controlRadius(h), cfg.headerBg(false));
+            int tx = x + Math.max(3, cfg.controlRadius(h) / 2 + 2);
             if (s.axiomDisclosureArrows) {
                 drawDownTriangle(g, tx, y + Math.max(1, (h - 3) / 2), 0xFFD2E0F2);
                 tx += 7;
@@ -191,6 +204,15 @@ public final class Ui {
         return text.substring(0, lo) + ellipsis;
     }
 
+    /** Draws an animated sliding accent indicator (e.g. under active top-bar or theme tabs). */
+    public static void slidingIndicator(GuiGraphicsExtractor g, String key, int targetX, int targetW, int y, int h, int color) {
+        float ax = UiAnimator.smooth(key + ":x", targetX, 22.0f, targetX);
+        float aw = UiAnimator.smooth(key + ":w", targetW, 22.0f, targetW);
+        int ix = Math.round(ax);
+        int iw = Math.max(2, Math.round(aw));
+        RoundedRectRenderer.drawFill(g, ix, y, iw, Math.max(1, h), Math.min(1, h), color);
+    }
+
     public static void button(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean hovered, boolean enabled) {
         button(g, font, x, y, w, h, label, hovered, enabled, false);
     }
@@ -201,53 +223,82 @@ public final class Ui {
         UiThemePreset preset = cfg.active();
         UiThemeConfig.StyleSettings s = cfg.current();
         int r = cfg.buttonRadius(h);
-        int fill = selected ? cfg.btnActiveFill() : cfg.btnFill(hovered, enabled);
-        int border;
+        float hovT = enabled ? UiAnimator.hoverLevel("btn:" + x + ":" + y + ":" + w + ":" + h + ":" + label, hovered) : 0.0f;
+        float pulseT = enabled ? UiAnimator.clickPulseAt(x, y, w, h) : 0.0f;
+
+        int fill;
         if (!enabled) {
-            border = (0x66 << 24) | (preset.borderRgb & 0xFFFFFF);
+            fill = cfg.btnFill(false, false);
         } else if (selected) {
-            border = cfg.accent();
-        } else if (hovered && ((preset == UiThemePreset.VSCODE && s.vscodeFocusRing)
-                || (preset == UiThemePreset.WINDOWS_TILE && s.tileRevealBorder))) {
-            border = cfg.borderHover();
-        } else if (preset == UiThemePreset.GOOGLE && s.googleBorderlessTonal && !hovered) {
-            border = 0;
+            int baseActive = cfg.btnActiveFill();
+            fill = hovT > 0.01f ? lerpColor(baseActive, cfg.accent(), hovT * 0.28) : baseActive;
         } else {
-            border = hovered ? cfg.borderHover() : cfg.border();
+            fill = lerpColor(cfg.btnFill(false, true), cfg.btnFill(true, true), hovT);
         }
-        roundedFrame(g, x, y, w, h, r, fill, border);
+        if (pulseT > 0.01f) {
+            fill = lerpColor(fill, cfg.accent2(), pulseT * 0.35);
+        }
+
+        int baseBorder;
+        if (!enabled) {
+            baseBorder = (0x66 << 24) | (preset.borderRgb & 0xFFFFFF);
+        } else if (selected) {
+            baseBorder = cfg.accent();
+        } else if (preset == UiThemePreset.GOOGLE && s.googleBorderlessTonal) {
+            baseBorder = lerpColor(0x00000000, cfg.borderHover(), hovT);
+        } else {
+            baseBorder = lerpColor(cfg.border(), cfg.borderHover(), hovT);
+        }
+        if (pulseT > 0.01f) {
+            baseBorder = lerpColor(baseBorder, 0xFFFFFFFF, pulseT * 0.45);
+        }
+
+        roundedFrame(g, x, y, w, h, r, fill, baseBorder);
+        if (enabled && (hovT > 0.08f || selected) && w > Math.max(6, r * 2 + 2) && h >= 8) {
+            int inset = Math.max(1, r / 2 + 1);
+            int sheenAlpha = Math.round(0x28 * Math.max(selected ? 0.55f : 0.0f, hovT));
+            if (sheenAlpha > 2) {
+                g.fill(x + inset, y + 1, x + w - inset, y + 2, (sheenAlpha << 24) | 0xFFFFFF);
+            }
+        }
         if (enabled && preset == UiThemePreset.WINDOWS_TILE && s.tileAccentStripe && selected && h >= 6) {
             g.fill(x + 1, y + 2, x + 2, y + h - 2, cfg.accent2());
         }
-        int color = !enabled ? 0xFF626A7B : (selected || hovered ? 0xFFFFFFFF : cfg.text());
+        int idleText = !enabled ? 0xFF626A7B : (selected ? 0xFFFFFFFF : lerpColor(cfg.text(), 0xFFFFFFFF, hovT));
         String fitted = fit(font, label, Math.max(2, w - 2));
-        text(g, font, fitted, x + (w - textWidth(font, fitted)) / 2, y + (h - lineHeight(font)) / 2, color);
+        text(g, font, fitted, x + (w - textWidth(font, fitted)) / 2, y + (h - lineHeight(font)) / 2, idleText);
     }
 
     public static void toggle(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, String label, boolean checked, boolean hovered) {
         UiThemeConfig cfg = theme();
         int r = cfg.buttonRadius(h);
-        int fill = checked ? (UiThemeConfig.mixRgb(cfg.active().baseSurfaceRgb, cfg.current().primaryRgb, 0.35) | (Math.min(255, cfg.alphaByte() + 18) << 24))
-                : cfg.btnFill(hovered, true);
-        int border = checked ? cfg.accent() : (hovered ? cfg.borderHover() : cfg.border());
+        float hovT = UiAnimator.hoverLevel("tog:" + x + ":" + y + ":" + w + ":" + h + ":" + label, hovered);
+        float chkT = UiAnimator.smooth("chk:" + x + ":" + y + ":" + label, checked ? 1.0f : 0.0f, 18.0f, checked ? 1.0f : 0.0f);
+        int checkedFill = UiThemeConfig.mixRgb(cfg.active().baseSurfaceRgb, cfg.current().primaryRgb, 0.35)
+                | (Math.min(255, cfg.alphaByte() + 18) << 24);
+        int idleFill = lerpColor(cfg.btnFill(false, true), cfg.btnFill(true, true), hovT);
+        int fill = lerpColor(idleFill, checkedFill, chkT);
+        int border = lerpColor(lerpColor(cfg.border(), cfg.borderHover(), hovT), cfg.accent(), chkT);
         roundedFrame(g, x, y, w, h, r, fill, border);
+
         int box = Math.max(5, h - 4);
         int by = y + (h - box) / 2;
-        g.fill(x + 2, by, x + 2 + box, by + box, checked ? cfg.ok() : cfg.border());
-        g.fill(x + 3, by + 1, x + 1 + box, by + box - 1, checked ? 0xFF173221 : cfg.inputBg(false));
-        if (checked) {
-            g.fill(x + 4, by + 2, x + box, by + box - 2, cfg.ok());
+        int br = cfg.microRadius(box);
+        int boxBorder = lerpColor(cfg.border(), cfg.ok(), chkT);
+        int boxBg = lerpColor(cfg.inputBg(false), 0xFF173221, chkT);
+        RoundedRectRenderer.drawFrame(g, x + 2, by, box, box, br, boxBg, boxBorder);
+        if (chkT > 0.08f && box >= 5) {
+            int innerColor = UiAnimator.withAlpha(cfg.ok(), chkT);
+            RoundedRectRenderer.drawFill(g, x + 4, by + 2, box - 4, box - 4, Math.max(0, br - 1), innerColor);
         }
-        text(g, font, fit(font, label, w - box - 7), x + box + 5, y + (h - lineHeight(font)) / 2, checked ? 0xFFE9FFF2 : cfg.textDim());
+        int txtCol = lerpColor(lerpColor(cfg.textDim(), 0xFFFFFFFF, hovT * 0.65), 0xFFE9FFF2, chkT);
+        text(g, font, fit(font, label, w - box - 7), x + box + 5, y + (h - lineHeight(font)) / 2, txtCol);
     }
 
     public static void swatch(GuiGraphicsExtractor g, int x, int y, int w, int h, int rgb, boolean selected) {
-        g.fill(x, y, x + w, y + h, 0xFF000000 | (rgb & 0xFFFFFF));
-        int b = selected ? 0xFFFFFFFF : 0x55000000;
-        g.fill(x, y, x + w, y + 1, b);
-        g.fill(x, y + h - 1, x + w, y + h, b);
-        g.fill(x, y, x + 1, y + h, b);
-        g.fill(x + w - 1, y, x + w, y + h, b);
+        int r = theme().microRadius(Math.min(w, h));
+        int b = selected ? 0xFFFFFFFF : 0x66000000;
+        RoundedRectRenderer.drawFrame(g, x, y, w, h, r, 0xFF000000 | (rgb & 0xFFFFFF), b);
     }
 
     public static String fmt(double value, int decimals) {

@@ -88,6 +88,8 @@ public final class UiThemeDialog {
         this.hexBuffer = "";
         this.dragTarget = 0;
         this.fontDropdownOpen = false;
+        UiAnimator.reset("modal:theme");
+        UiAnimator.reset("drawer:font");
         syncHsvFromActiveRgb();
     }
 
@@ -95,6 +97,8 @@ public final class UiThemeDialog {
         commitHex();
         this.dragTarget = 0;
         this.fontDropdownOpen = false;
+        UiAnimator.reset("modal:theme");
+        UiAnimator.reset("drawer:font");
         this.open = false;
     }
 
@@ -110,12 +114,14 @@ public final class UiThemeDialog {
             syncHsvFromActiveRgb();
         }
 
+        float openT = UiAnimator.smooth("modal:theme", 1.0f, 20.0f, 0.0f);
         int w = Math.min(454, screenW - 14);
         int h = Math.min(290, screenH - 12);
         int x = (screenW - w) / 2;
-        int y = (screenH - h) / 2;
+        int y = (screenH - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
 
-        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), cfg.panelBgElevated(), cfg.accent());
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.panelBgElevated(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
         Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "外观风格设置 · 当前: " + active.zh, true);
 
         // Preset strip (5 equal buttons across full dialog width)
@@ -125,14 +131,19 @@ public final class UiThemeDialog {
         UiThemePreset[] presets = UiThemePreset.values();
         int gap = 3;
         int tabW = (availW - gap * (presets.length - 1)) / presets.length;
+        int activeTabX = px;
         for (int i = 0; i < presets.length; i++) {
             UiThemePreset p = presets[i];
             int bx = px + i * (tabW + gap);
             boolean sel = p == active;
+            if (sel) {
+                activeTabX = bx;
+            }
             boolean hov = Ui.hover(mouseX, mouseY, bx, py, tabW, 13);
             Ui.button(g, font, bx, py, tabW, 13, p.zh, hov, true, sel);
             hots.add("theme:preset:" + p.name(), bx, py, tabW, 13);
         }
+        Ui.slidingIndicator(g, "ind:themeTab", activeTabX + 3, Math.max(8, tabW - 6), py + 12, 2, cfg.accent2());
 
         // Split below tabs into Left controls & Right 2D HSV Color Picker
         int rightW = Math.min(168, Math.max(132, w * 38 / 100));
@@ -262,14 +273,16 @@ public final class UiThemeDialog {
 
     private void renderFontDropdownDrawer(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
             int dialogBottom, int mouseX, int mouseY, HotSink hots) {
+        float drawerT = UiAnimator.smooth("drawer:font", 1.0f, 22.0f, 0.0f);
         List<String> fonts = UiThemeConfig.availableFonts();
         int rowH = 13;
         int visibleRows = Math.min(7, Math.max(1, fonts.size()));
         int dw = Math.max(this.fontDropW, 142);
-        int dh = visibleRows * rowH + 4;
+        int targetDh = visibleRows * rowH + 4;
+        int dh = Math.max(18, Math.round(targetDh * (0.25f + 0.75f * UiAnimator.easeOutCubic(drawerT))));
         int dx = this.fontDropX;
         int dy = this.fontDropY + this.fontDropH + 2;
-        if (dy + dh > dialogBottom) {
+        if (dy + targetDh > dialogBottom) {
             dy = Math.max(8, this.fontDropY - dh - 2);
         }
         this.dropListX = dx + 1;
@@ -278,16 +291,17 @@ public final class UiThemeDialog {
         this.dropListH = dh - 4;
 
         int totalH = fonts.size() * rowH;
-        this.fontDropdownMaxScroll = Math.max(0, totalH - this.dropListH);
+        this.fontDropdownMaxScroll = Math.max(0, totalH - (targetDh - 4));
         this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll));
 
         // Soft backdrop shadow + elevated drawer frame
         int dr = cfg.panelRadius();
-        Ui.roundedFill(g, dx + 2, dy + 2, dw, dh, dr, 0x66000000);
+        Ui.roundedFill(g, dx + 2, dy + 2, dw, dh, dr, UiAnimator.withAlpha(0x66000000, drawerT));
         Ui.roundedFrame(g, dx, dy, dw, dh, dr, cfg.panelBgElevated(), cfg.accent());
 
         String currentFam = cfg.fontFamily();
         int scrollBarW = this.fontDropdownMaxScroll > 0 ? 4 : 0;
+        int rowR = cfg.microRadius(rowH);
         g.enableScissor(dx + 1, dy + 2, dx + dw - 1, dy + dh - 2);
         for (int i = 0; i < fonts.size(); i++) {
             int rowY = this.dropListY + i * rowH - this.fontDropdownScroll;
@@ -298,11 +312,12 @@ public final class UiThemeDialog {
             boolean sel = fam.equalsIgnoreCase(currentFam);
             boolean hov = Ui.hover(mouseX, mouseY, dx + 2, rowY, dw - 4 - scrollBarW, rowH)
                     && mouseY >= this.dropListY && mouseY < this.dropListY + this.dropListH;
+            float rowT = UiAnimator.hoverLevel("fdrow:" + i, hov);
             if (sel) {
-                g.fill(dx + 2, rowY, dx + dw - 2 - scrollBarW, rowY + rowH, cfg.rowSelectedFill());
-                g.fill(dx + 2, rowY + 1, dx + 4, rowY + rowH - 1, cfg.accent());
-            } else if (hov) {
-                g.fill(dx + 2, rowY, dx + dw - 2 - scrollBarW, rowY + rowH, cfg.rowHoverFill());
+                Ui.roundedFill(g, dx + 2, rowY, dw - 4 - scrollBarW, rowH, rowR, cfg.rowSelectedFill());
+                Ui.roundedFill(g, dx + 2, rowY + 1, 2, rowH - 2, Math.min(1, rowR), cfg.accent());
+            } else if (rowT > 0.02f) {
+                Ui.roundedFill(g, dx + 2, rowY, dw - 4 - scrollBarW, rowH, rowR, UiAnimator.withAlpha(cfg.rowHoverFill(), rowT));
             }
             String label = UiThemeConfig.displayFontName(fam);
             Ui.text(g, font, Ui.fit(font, label, dw - 12 - scrollBarW),
@@ -312,14 +327,14 @@ public final class UiThemeDialog {
         }
         g.disableScissor();
 
-        if (this.fontDropdownMaxScroll > 0) {
+        if (this.fontDropdownMaxScroll > 0 && this.dropListH > 12) {
             int sbX = dx + dw - 4;
             int sbY = this.dropListY;
             int sbH = this.dropListH;
-            g.fill(sbX, sbY, sbX + 2, sbY + sbH, 0x33000000);
+            Ui.roundedFill(g, sbX, sbY, 2, sbH, Math.min(1, cfg.microRadius(2)), 0x33000000);
             int thumbH = Math.max(10, sbH * sbH / Math.max(1, totalH));
             int thumbY = sbY + (sbH - thumbH) * this.fontDropdownScroll / Math.max(1, this.fontDropdownMaxScroll);
-            g.fill(sbX, thumbY, sbX + 2, thumbY + thumbH, cfg.accent2());
+            Ui.roundedFill(g, sbX, thumbY, 2, thumbH, Math.min(1, cfg.microRadius(2)), cfg.accent2());
         }
     }
 
@@ -368,16 +383,17 @@ public final class UiThemeDialog {
         this.svW = boxW;
         this.svH = boxH;
 
+        int boxR = cfg.microRadius(6);
         ensurePickerTextures();
         if (pickerTexRegistered) {
             if (Math.abs(renderedHue - this.pickerH) > 0.25f) {
                 updateSvTexture(this.pickerH);
             }
-            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, 0, cfg.inputBg(false), cfg.border());
+            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, boxR, cfg.inputBg(false), cfg.border());
             g.blit(RenderPipelines.GUI_TEXTURED, SV_TEX_ID, this.svX, this.svY,
                     0f, 0f, this.svW, this.svH, SV_TEX_SIZE, SV_TEX_SIZE, SV_TEX_SIZE, SV_TEX_SIZE, 0xFFFFFFFF);
         } else {
-            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, 0, 0xFF000000 | activeRgb, cfg.border());
+            Ui.roundedFrame(g, this.svX - 1, this.svY - 1, this.svW + 2, this.svH + 2, boxR, 0xFF000000 | activeRgb, cfg.border());
         }
 
         // Crisp SV cursor crosshair
@@ -394,7 +410,7 @@ public final class UiThemeDialog {
         this.hueY = hy;
         this.hueW = this.svW;
         this.hueH = 12;
-        Ui.roundedFrame(g, this.hueX - 1, this.hueY - 1, this.hueW + 2, this.hueH + 2, 0, 0xFF10131A, cfg.border());
+        Ui.roundedFrame(g, this.hueX - 1, this.hueY - 1, this.hueW + 2, this.hueH + 2, boxR, 0xFF10131A, cfg.border());
         if (pickerTexRegistered) {
             g.blit(RenderPipelines.GUI_TEXTURED, HUE_TEX_ID, this.hueX, this.hueY,
                     0f, 0f, this.hueW, this.hueH, HUE_TEX_W, 1, HUE_TEX_W, 1, 0xFFFFFFFF);
@@ -655,6 +671,7 @@ public final class UiThemeDialog {
         if (id.equals("theme:font:toggle")) {
             this.fontDropdownOpen = !this.fontDropdownOpen;
             if (this.fontDropdownOpen) {
+                UiAnimator.reset("drawer:font");
                 List<String> fonts = UiThemeConfig.availableFonts();
                 int idx = Math.max(0, fonts.indexOf(cfg.fontFamily()));
                 this.fontDropdownScroll = Math.max(0, (idx - 3) * 13);
