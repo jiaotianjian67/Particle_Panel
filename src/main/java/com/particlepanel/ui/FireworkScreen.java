@@ -182,6 +182,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private final UiThemeDialog themeDialog = new UiThemeDialog();
     private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
     private final ModalWindowFrame galleryWindow = new ModalWindowFrame("fwgal");
+    private final GalleryLayoutAnimator galleryAnim = new GalleryLayoutAnimator();
+    private final int[] galleryCardRect = new int[4];
     private final Set<String> collapsedSections = new HashSet<>();
     private final Map<String, Float> secExpand = new HashMap<>();
     private boolean suppressHot;
@@ -678,37 +680,51 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.galleryTotalH = totalH;
         this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
         this.galleryScrollState.setMax(this.presetGalleryMaxScroll);
+        if (this.galleryAnim.lastCols() > 0 && this.galleryAnim.lastCols() != cols && this.galleryScrollState.targetValue() > 0) {
+            float anchorItem = ((float) this.galleryScrollState.targetValue() / Math.max(1, this.galleryAnim.lastRowStep()))
+                    * this.galleryAnim.lastCols();
+            this.galleryScrollState.setTarget(Math.round((anchorItem / cols) * (cardH + gap)));
+        }
         this.presetGalleryScroll = this.galleryScrollState.update();
 
         int cardR = cfg.cardRadius();
         InteractivePresetPreview.beginGalleryRender();
+        this.galleryAnim.beginFrame(cols, cardH + gap, UiAnimator.dt());
         g.enableScissor(x + 4, gridY, x + w - 4 - sbW, gridY + gridH);
         for (int i = 0; i < this.filtered.size(); i++) {
             FireworkPreset preset = this.filtered.get(i);
             int c = i % cols;
             int r = i / cols;
-            int cx = x + 6 + c * (cardW + gap);
-            int cy = gridY + r * (cardH + gap) - this.presetGalleryScroll;
-            if (cy + cardH <= gridY || cy >= gridY + gridH) {
+            int targetRelX = c * (cardW + gap);
+            int targetRelY = r * (cardH + gap);
+            this.galleryAnim.step(preset.id, targetRelX, targetRelY, cardW, cardH, this.galleryCardRect);
+            int cx = x + 6 + this.galleryCardRect[0];
+            int cy = gridY - this.presetGalleryScroll + this.galleryCardRect[1];
+            int cw = Math.max(48, this.galleryCardRect[2]);
+            int ch = Math.max(48, this.galleryCardRect[3]);
+            int cImgW = Math.max(32, cw - 8);
+            int cImgH = Math.max(28, ch - 38);
+            if (cy + ch <= gridY || cy >= gridY + gridH) {
                 continue;
             }
-            boolean hov = hover(cx, cy, cardW, cardH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            boolean hov = hover(cx, cy, cw, ch) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
             float hovT = UiAnimator.hoverLevel("fwgcard:" + i, hov);
-            Ui.roundedFrame(g, cx, cy, cardW, cardH, cardR,
+            Ui.roundedFrame(g, cx, cy, cw, ch, cardR,
                     Ui.lerpColor(cfg.panelBg(), cfg.panelBgElevated(), hovT),
                     Ui.lerpColor(cfg.border(), cfg.accent(), hovT));
-            boolean imgHov = hover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
-            InteractivePresetPreview.drawFirework(g, this.font, preset, i, cx + 4, cy + 4, imgW, imgH, imgHov);
-            Ui.text(g, this.font, Ui.fit(this.font, preset.zh, cardW - 8), cx + 4, cy + imgH + 6, cfg.text());
-            Ui.text(g, this.font, Ui.fit(this.font, preset.family.en + " · " + preset.category, cardW - 8),
-                    cx + 4, cy + imgH + 16, cfg.textDim());
-            int bw = (cardW - 12) / 2;
-            int by = cy + cardH - 14;
+            boolean imgHov = hover(cx + 4, cy + 4, cImgW, cImgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            InteractivePresetPreview.drawFirework(g, this.font, preset, i, cx + 4, cy + 4, cImgW, cImgH, imgHov);
+            Ui.text(g, this.font, Ui.fit(this.font, preset.zh, cw - 8), cx + 4, cy + cImgH + 6, cfg.text());
+            Ui.text(g, this.font, Ui.fit(this.font, preset.family.en + " · " + preset.category, cw - 8),
+                    cx + 4, cy + cImgH + 16, cfg.textDim());
+            int bw = (cw - 12) / 2;
+            int by = cy + ch - 14;
             Ui.button(g, this.font, cx + 4, by, bw, 11, "试放", hover(cx + 4, by, bw, 11), true);
             Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+时间线", hover(cx + 8 + bw, by, bw, 11), true, true);
             hot("fwgal:spawn:" + i, cx + 4, by, bw, 11);
             hot("fwgal:add:" + i, cx + 8 + bw, by, bw, 11);
         }
+        this.galleryAnim.endFrame();
         g.disableScissor();
         this.galleryScrollRect[0] = x + w - sbW - 4;
         this.galleryScrollRect[1] = gridY;
@@ -2727,6 +2743,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             String sub = id.substring(6);
             if ("open".equals(sub) || sub.startsWith("preview:")) {
                 this.presetGalleryOpen = "open".equals(sub) ? !this.presetGalleryOpen : true;
+                this.galleryAnim.reset();
                 if (this.presetGalleryOpen) {
                     UiAnimator.reset("modal:fwgal");
                 }
@@ -2752,6 +2769,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 this.presetScroll = 0;
                 this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
             } else if ("fest:prev".equals(sub) || "fest:next".equals(sub)) {
                 int total = FireworkRegistry.festivals().size() + 1;
                 this.festivalIndex = "fest:next".equals(sub)
@@ -2761,6 +2779,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 this.presetScroll = 0;
                 this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
             } else if (sub.startsWith("add:")) {
                 int idx = parseInt(sub.substring(4), -1);
                 if (idx >= 0 && idx < this.filtered.size()) {

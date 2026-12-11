@@ -202,19 +202,22 @@ public final class ModalWindowFrame {
 
     /**
      * Computes responsive gallery grid metrics {@code {cols, cardW, imgW, imgH, cardH, gap}}:
-     * defaults to 4 columns at initial width, scales to unlimited columns when widened, and
-     * keeps preview aspect ratio constant.
+     * defaults to 4 columns at initial width, fixes preview/card height to the reference 4-column
+     * proportion, stretches card widths horizontally within each column count, and reflows to
+     * more columns automatically as the window widens.
      */
     public static int[] galleryGrid(int winW, int screenW, int sbW) {
         int gap = 5;
         int maxWinW = Math.max(280, screenW - 14);
         int defaultWinW = Math.min(maxWinW, Math.max(Math.min(440, maxWinW), 4 * 128 + 3 * gap + 14 + sbW));
         int refCardW = Math.max(72, (defaultWinW - 14 - sbW - gap * 3) / 4);
+        int refImgW = Math.max(32, refCardW - 8);
+        int refImgH = Math.max(28, Math.round(refImgW * 0.56f));
         int availW = Math.max(60, winW - 14 - sbW);
         int cols = Math.max(1, (availW + gap) / (refCardW + gap));
         int cardW = Math.max(64, (availW - gap * (cols - 1)) / cols);
         int imgW = Math.max(32, cardW - 8);
-        int imgH = Math.max(28, Math.round(imgW * 0.56f));
+        int imgH = refImgH;
         int cardH = imgH + 38;
         return new int[]{cols, cardW, imgW, imgH, cardH, gap};
     }
