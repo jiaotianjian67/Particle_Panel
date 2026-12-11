@@ -1141,14 +1141,50 @@ public final class DevAutoTest {
                     int[] tbTick = com.particlepanel.ui.Ui.scrollThumbBounds(0, 480, 150, 300, 400);
                     boolean thumbBoundsOk = tbTick[0] == 180 && tbTick[1] == 120;
                     boolean timelineUxOk = fw.devTimelineTest();
-                    int[] gridDef = com.particlepanel.ui.ModalWindowFrame.galleryGrid(546, 854, 5);
+                    int[] grid3a = com.particlepanel.ui.ModalWindowFrame.galleryGrid(420, 854, 5);
+                    int[] grid3b = com.particlepanel.ui.ModalWindowFrame.galleryGrid(540, 854, 5);
+                    int[] grid4 = com.particlepanel.ui.ModalWindowFrame.galleryGrid(546, 854, 5);
                     int[] gridWide = com.particlepanel.ui.ModalWindowFrame.galleryGrid(1800, 1920, 5);
-                    boolean galleryGridOk = gridDef[0] == 4 && gridWide[0] > 6
-                            && Math.abs((double) gridWide[3] / gridWide[2] - 0.56) < 0.04;
+                    boolean galleryStretchOk = grid3a[0] == 3
+                            && grid3b[0] == 3 && grid3b[2] > grid3a[2] + 30 && grid3b[3] == grid3a[3]
+                            && grid4[0] == 4 && grid4[3] == grid3a[3]
+                            && gridWide[0] > 6 && gridWide[3] == grid4[3];
+                    com.particlepanel.ui.GalleryLayoutAnimator anim = new com.particlepanel.ui.GalleryLayoutAnimator();
+                    int[] aOut = new int[4];
+                    anim.beginFrame(3, 110, 0.05f);
+                    anim.step("c3", 0, 110, 170, 105, aOut);
+                    anim.endFrame();
+                    boolean animMidOk = false;
+                    boolean animNoOvershoot = aOut[0] == 0 && aOut[1] == 110 && aOut[2] == 170 && aOut[3] == 105;
+                    int prevX = aOut[0];
+                    int step1DeltaX = 0;
+                    int step2DeltaX = 0;
+                    for (int s = 1; s <= 16; s++) {
+                        anim.beginFrame(4, 110, 0.05f);
+                        anim.step("c3", 399, 0, 128, 105, aOut);
+                        anim.endFrame();
+                        if (s == 1) {
+                            step1DeltaX = aOut[0] - prevX;
+                            animMidOk = aOut[0] > 0 && aOut[0] < 399
+                                    && aOut[1] < 110 && aOut[1] > 0
+                                    && aOut[2] < 170 && aOut[2] > 128;
+                        } else if (s == 2) {
+                            step2DeltaX = aOut[0] - prevX;
+                        }
+                        if (aOut[0] < 0 || aOut[0] > 399 || aOut[1] < 0 || aOut[1] > 110
+                                || aOut[2] < 128 || aOut[2] > 170 || aOut[3] != 105) {
+                            animNoOvershoot = false;
+                        }
+                        prevX = aOut[0];
+                    }
+                    boolean animConverged = Math.abs(aOut[0] - 399) <= 1 && Math.abs(aOut[1]) <= 1
+                            && Math.abs(aOut[2] - 128) <= 1 && aOut[3] == 105;
+                    boolean galleryAnimOk = animMidOk && step2DeltaX > step1DeltaX && animNoOvershoot && animConverged;
                     log("viewport ux statusAligned=" + statusAlignedOk + " thumbBounds=" + thumbBoundsOk
-                            + " timelineUx=" + timelineUxOk + " galleryCols=" + gridDef[0] + "->" + gridWide[0]);
-                    if (!statusAlignedOk || !thumbBoundsOk || !timelineUxOk || !galleryGridOk) {
-                        log("viewport FAIL: status bar alignment, thumb sync, timeline UX, or gallery grid check failed");
+                            + " timelineUx=" + timelineUxOk + " galleryStretch=" + galleryStretchOk
+                            + " galleryAnim=" + galleryAnimOk + " galleryCols=" + grid4[0] + "->" + gridWide[0]);
+                    if (!statusAlignedOk || !thumbBoundsOk || !timelineUxOk || !galleryStretchOk || !galleryAnimOk) {
+                        log("viewport FAIL: status bar alignment, thumb sync, timeline UX, or gallery stretch/anim check failed");
                         done = true;
                         return;
                     }

@@ -59,6 +59,10 @@ public final class SmoothScroll {
         this.target = Math.max(0f, Math.min(this.max, next));
     }
 
+    public void setTarget(int value) {
+        this.target = Math.max(0f, Math.min(this.max, value));
+    }
+
     public void jumpTo(int value) {
         float c = Math.max(0, Math.min(this.max, value));
         this.target = c;

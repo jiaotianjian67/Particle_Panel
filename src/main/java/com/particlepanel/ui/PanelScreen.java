@@ -103,6 +103,8 @@ public class PanelScreen extends Screen implements ViewportScreen {
     private final SmoothScroll paramScrollState = new SmoothScroll();
     private final SmoothScroll galleryScrollState = new SmoothScroll();
     private final SmoothScroll loadScrollState = new SmoothScroll();
+    private final GalleryLayoutAnimator galleryAnim = new GalleryLayoutAnimator();
+    private final int[] galleryCardRect = new int[4];
     private final int[] presetScrollRect = new int[4];
     private final int[] layerScrollRect = new int[4];
     private final int[] paramScrollRect = new int[4];
@@ -1146,37 +1148,51 @@ public class PanelScreen extends Screen implements ViewportScreen {
         this.galleryTotalH = totalH;
         this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
         this.galleryScrollState.setMax(this.presetGalleryMaxScroll);
+        if (this.galleryAnim.lastCols() > 0 && this.galleryAnim.lastCols() != cols && this.galleryScrollState.targetValue() > 0) {
+            float anchorItem = ((float) this.galleryScrollState.targetValue() / Math.max(1, this.galleryAnim.lastRowStep()))
+                    * this.galleryAnim.lastCols();
+            this.galleryScrollState.setTarget(Math.round((anchorItem / cols) * (cardH + gap)));
+        }
         this.presetGalleryScroll = this.galleryScrollState.update();
 
         int cardR = cfg.cardRadius();
         InteractivePresetPreview.beginGalleryRender();
+        this.galleryAnim.beginFrame(cols, cardH + gap, UiAnimator.dt());
         g.enableScissor(x + 4, gridY, x + w - 4 - sbW, gridY + gridH);
         for (int i = 0; i < list.size(); i++) {
             PresetKind kind = list.get(i);
             int c = i % cols;
             int r = i / cols;
-            int cx = x + 6 + c * (cardW + gap);
-            int cy = gridY + r * (cardH + gap) - this.presetGalleryScroll;
-            if (cy + cardH <= gridY || cy >= gridY + gridH) {
+            int targetRelX = c * (cardW + gap);
+            int targetRelY = r * (cardH + gap);
+            this.galleryAnim.step(kind.id, targetRelX, targetRelY, cardW, cardH, this.galleryCardRect);
+            int cx = x + 6 + this.galleryCardRect[0];
+            int cy = gridY - this.presetGalleryScroll + this.galleryCardRect[1];
+            int cw = Math.max(48, this.galleryCardRect[2]);
+            int ch = Math.max(48, this.galleryCardRect[3]);
+            int cImgW = Math.max(32, cw - 8);
+            int cImgH = Math.max(28, ch - 38);
+            if (cy + ch <= gridY || cy >= gridY + gridH) {
                 continue;
             }
-            boolean hov = isHover(cx, cy, cardW, cardH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            boolean hov = isHover(cx, cy, cw, ch) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
             float hovT = UiAnimator.hoverLevel("pgcard:" + kind.ordinal(), hov);
-            Ui.roundedFrame(g, cx, cy, cardW, cardH, cardR,
+            Ui.roundedFrame(g, cx, cy, cw, ch, cardR,
                     Ui.lerpColor(cfg.panelBg(), cfg.panelBgElevated(), hovT),
                     Ui.lerpColor(cfg.border(), cfg.accent(), hovT));
-            boolean imgHov = isHover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
-            InteractivePresetPreview.drawParticle(g, this.font, kind, i, cx + 4, cy + 4, imgW, imgH, imgHov);
-            Ui.text(g, this.font, Ui.fit(this.font, kind.zh + " · " + kind.en, cardW - 8), cx + 4, cy + imgH + 6, cfg.text());
+            boolean imgHov = isHover(cx + 4, cy + 4, cImgW, cImgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            InteractivePresetPreview.drawParticle(g, this.font, kind, i, cx + 4, cy + 4, cImgW, cImgH, imgHov);
+            Ui.text(g, this.font, Ui.fit(this.font, kind.zh + " · " + kind.en, cw - 8), cx + 4, cy + cImgH + 6, cfg.text());
             Ui.text(g, this.font, "R:" + Ui.fmt(kind.scale, 1) + " N:" + kind.count,
-                    cx + 4, cy + imgH + 16, cfg.textDim());
-            int bw = (cardW - 12) / 2;
-            int by = cy + cardH - 14;
+                    cx + 4, cy + cImgH + 16, cfg.textDim());
+            int bw = (cw - 12) / 2;
+            int by = cy + ch - 14;
             Ui.button(g, this.font, cx + 4, by, bw, 11, "预览", isHover(cx + 4, by, bw, 11), true);
             Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+添加", isHover(cx + 8 + bw, by, bw, 11), true, true);
             hot("pgal:spawn:" + kind.ordinal(), cx + 4, by, bw, 11);
             hot("pgal:add:" + kind.ordinal(), cx + 8 + bw, by, bw, 11);
         }
+        this.galleryAnim.endFrame();
         g.disableScissor();
         setRect(this.galleryScrollRect, x + w - sbW - 4, gridY, sbW, gridH);
         Ui.verticalScrollBar(g, "p:pgal", this.galleryScrollRect[0], this.galleryScrollRect[1], this.galleryScrollRect[2], this.galleryScrollRect[3],
@@ -1586,6 +1602,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 this.presetGalleryOpen = !this.presetGalleryOpen;
                 this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
                 if (this.presetGalleryOpen) {
                     UiAnimator.reset("modal:pgal");
                 }
@@ -1601,6 +1618,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 this.presetGalleryOpen = true;
                 this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
             }
             return;
         }
@@ -1612,6 +1630,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 this.presetCategory = Math.max(0, Math.min(PRESET_CAT_NAMES.length - 1, parseInt(sub.substring(4), 0)));
                 this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
             } else if (sub.startsWith("add:")) {
                 PresetKind kind = PresetKind.byIndex(parseInt(sub.substring(4), 0));
                 Layer layer = new Layer(kind);
