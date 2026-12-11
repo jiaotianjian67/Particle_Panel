@@ -50,7 +50,7 @@
 
 ### 📦 最新版本下载
 
-- **GitHub Releases 下载页**：👉 **[ParticlePanel Releases（最新正式版 v1.7.1+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases 下载页**：👉 **[ParticlePanel Releases（最新正式版 v1.7.2+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - 每次发布提供以下资产：
   - `particlepanel-<版本>+26.1.2.jar` — 模组本体（客户端 + 服务端通用）
   - `SHA256SUMS.txt` — 校验和文件
@@ -69,7 +69,7 @@
 1. 下载并放入 `mods/` 目录：
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.1+26.1.2.jar`（来自本仓库 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
+   - `particlepanel-1.7.2+26.1.2.jar`（来自本仓库 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
 2. **单机游玩**：直接启动 Minecraft `26.1.2` Fabric 客户端即可。
 3. **多人服务器复刻**（`environment: "*"`）：
    - 仅自己预览粒子：只装客户端即可；
@@ -217,6 +217,7 @@
 
 ## 📋 版本更新日志
 
+- **v1.7.2**：**交互工作区与动效体验升级正式版**——支持停靠面板拖拽布局、智能吸附预览与 5 套布局预设保存；引入同心圆角、微交互脉冲动画、4× 超采样 SDF 折叠箭头与多级可折叠参数区；新增视口摄像机非线性速度滑条 + 数值框、动态自定义键位 Tooltip、全界面平滑阻尼滚轮、双轴滚动新样式烟花时间轴（对齐缩略图缩放），以及横向拉伸自动增列与临界阻尼 S 曲线重排动画的 3D 图库弹窗。
 - **v1.7.1**：**视觉优化与 UI/动效重制正式版**——上线 Axiom 风格 3D 视口工作区、脱离玩家自由相机（Voxy 零跳变）、哑光 3D 坐标轴与发射/爆炸点抛物线编辑；新增 5 套可定制主题（`Axiom` 默认 / `VS` / `VS Code` / `Google` / `Win磁贴`）、透明度/圆角/字号滑条与 2D HSV 取色器；引入 4× 超采样解析 SDF 同心圆角、零闪烁 Unicode 高清系统字体（36 项抽屉 + 光学垂直居中）、粒子与烟花双 3D 交互预设图库，以及完整 HUD/手持物隐藏和多层级 `P` 键直关。
 - **v1.6.0**：全面提亮（同色系拉满亮度、主星几乎不衰减、闪烁最低保留 55%）；星点速度/颜色与文字点阵加入柏林噪声扰动；平面图案改为轻微弧面；AI 编排时间/时长/升空/散布全随机；导出目录支持「浏览…」选择器；修复 `Shot.copy()` 复制 `effects`。
 

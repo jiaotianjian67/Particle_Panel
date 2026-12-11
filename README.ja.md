@@ -50,7 +50,7 @@
 
 ### 📦 最新リリース
 
-- **GitHub Releases**：👉 **[ParticlePanel Releases（最新正式版 v1.7.1+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases**：👉 **[ParticlePanel Releases（最新正式版 v1.7.2+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - 配布ファイル：
   - `particlepanel-<version>+26.1.2.jar` — MOD本体（クライアント・サーバー両用）
   - `SHA256SUMS.txt` — ハッシュ検証ファイル
@@ -69,7 +69,7 @@
 1. 以下の3つの `.jar` を `mods/` フォルダに配置します：
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.1+26.1.2.jar`（[Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest) から取得）
+   - `particlepanel-1.7.2+26.1.2.jar`（[Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest) から取得）
 2. **シングルプレイ**：Minecraft `26.1.2` Fabric クライアントをそのまま起動します。
 3. **マルチプレイでのショー再現**（`environment: "*"`）：
    - 自分だけのプレビュー用途であればクライアント側のみの導入で動作します。
@@ -218,6 +218,7 @@
 
 ## 📋 更新履歴（Changelog）
 
+- **v1.7.2**：**ドック配置・タイムライン・モーション体験刷新正式版**——ドラッグ移動・8方向リサイズ可能なドックレイアウト＆重複なしスナッププレビュー、最大5件のレイアウトプリセット保存に対応；同心角丸・マイクロインタラクション・SDF アンチエイリアス展開矢印・多段階折りたたみパラメータ欄、対数カメラスピードスライダー＋数値入力、テーマ統一ツールチップ＆動的キーバインド表示、滑らかな減衰ホイールスクロール、縦横デュアルスクロール＆ズーム同期対応の花火タイムライン、および横方向ストレッチ・自動列数リフロー＋臨界減衰 S 字アニメーションを備えた 3D ギャラリーを実装。
 - **v1.7.1**：**ビジュアル最適化＆UI・モーション刷新正式版**——Axiom 風 3D ビューポート作業空間、Voxy 対応ゼロジャンプ自由カメラ、マット 3D ギズモ＆発射/爆発点放物線編集、5種カスタムテーマ（`Axiom` 既定 / `VS` / `VS Code` / `Google` / `Winタイル`）＆ 2D HSV ピッカー、4× SDF 同心角丸、ゼロフリッカー高精細システムフォント（36書体ドロワー＋光学中央補正）、パーティクル／花火 3D 対話ギャラリー、手持ち/HUD 完全非表示、多階層 `P` クローズを実装。
 - **v1.6.0**：全体的な高輝度化（彩度強調・主星減衰ほぼゼロ・点滅下限55%）；星点速度/色および文字ドットへのパーリンノイズ付与；平面パターンの緩やかな曲面化；AI 編成のランダム化強化；出力先フォルダ参照ダイアログ追加；`Shot.copy()` の `effects` コピー修正。
 
