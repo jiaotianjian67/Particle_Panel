@@ -115,9 +115,35 @@ public final class Runner {
         lastError = null;
     }
 
+    /** Spawns one tracked particle directly from the firework physics engine (optionally fullbright). */
+    public static boolean spawnTracked(ParticleOptions options, double x, double y, double z,
+            double cx, double cy, double cz, float r, float g, float b, float a,
+            double vx, double vy, double vz, int life, String expr, boolean fullbright) {
+        if (options == null || TRACKED.size() >= MAX_TRACKED) {
+            return false;
+        }
+        try {
+            String safeExpr = expr == null ? "" : expr;
+            Particle particle = ParticleUtil.spawnParticle(
+                    options, x, y, z, cx, cy, cz,
+                    r, g, b, a, vx, vy, vz,
+                    Math.max(1, life), safeExpr, 1.0, null);
+            if (particle != null) {
+                TRACKED.add(particle);
+                if (fullbright) {
+                    FireworkGlowTracker.markFullbright(particle);
+                }
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+            // Do not abort simulation on transient particle errors.
+        }
+        return false;
+    }
+
     /**
      * Spawns one small rocket-trail puff directly, without creating a scene run.
-     * Used by the ascending rockets so a 26 tick ascent cannot exhaust the run limit.
+     * Used by ascending shells so launch sparks glow fullbright against night skies.
      */
     public static void spawnTrailPuff(Minecraft client, double x, double y, double z, boolean head) {
         if (client == null || client.level == null) {
@@ -127,45 +153,37 @@ public final class Runner {
         if (budget <= 0) {
             return;
         }
-        int flames = head ? 3 : 6;
-        for (int i = 0; i < flames && budget > 0; i++) {
-            double ox = (RANDOM.nextDouble() - 0.5) * 0.22;
-            double oy = (RANDOM.nextDouble() - 0.5) * 0.22;
-            double oz = (RANDOM.nextDouble() - 0.5) * 0.22;
-            int rgb = 0xFFB347;
-            try {
-                Particle particle = ParticleUtil.spawnParticle(
-                        ParticleCatalog.FLAME.create(rgb, head ? 0.55 : 0.32),
-                        x + ox, y + oy, z + oz, x, y, z,
-                        1.0f, 0.70f, 0.22f, 1.0f,
-                        0.0, 0.0, 0.0,
-                        14,
-                        "vx=x*0.06;vy=-0.030;vz=z*0.06;alpha=max(0,1-t*0.055)",
-                        1.0, null);
-                if (particle != null) {
-                    TRACKED.add(particle);
-                    budget--;
-                }
-            } catch (RuntimeException ignored) {
-                // Trail particles are cosmetic; never fail the rocket.
+        int sparks = head ? 4 : 6;
+        for (int i = 0; i < sparks && budget > 0; i++) {
+            double ox = (RANDOM.nextDouble() - 0.5) * 0.24;
+            double oy = (RANDOM.nextDouble() - 0.5) * 0.24;
+            double oz = (RANDOM.nextDouble() - 0.5) * 0.24;
+            int rgb = i == 0 ? 0xFFF2B8 : 0xFFB038;
+            boolean ok = spawnTracked(
+                    ParticleCatalog.DUST.create(rgb, head ? 1.15 : 0.85),
+                    x + ox, y + oy, z + oz, x, y, z,
+                    1.0f, i == 0 ? 0.94f : 0.72f, i == 0 ? 0.72f : 0.24f, 1.0f,
+                    (RANDOM.nextDouble() - 0.5) * 0.03, -0.05 - RANDOM.nextDouble() * 0.03, (RANDOM.nextDouble() - 0.5) * 0.03,
+                    16,
+                    "vx=dx*0.08;vy=-0.045-0.006*t;vz=dz*0.08;cr=max(0.35,cr*0.975);cg=max(0.14,cg*0.930);cb=max(0.04,cb*0.870);alpha=max(0,1-t*0.062)",
+                    true);
+            if (ok) {
+                budget--;
             }
         }
         if (budget > 0 && head) {
-            try {
-                Particle smoke = ParticleUtil.spawnParticle(
-                        ParticleCatalog.WHITE_SMOKE.create(0xAAAAAA, 0.75),
-                        x, y, z, x, y, z,
-                        0.65f, 0.65f, 0.65f, 0.7f,
-                        0.0, 0.0, 0.0,
-                        20,
-                        "vx=x*0.02;vy=0.01;vz=z*0.02;alpha=max(0,1-t*0.04)",
-                        1.0, null);
-                if (smoke != null) {
-                    TRACKED.add(smoke);
-                }
-            } catch (RuntimeException ignored) {
-                // Cosmetic only.
-            }
+            spawnTracked(
+                    ParticleCatalog.FIREWORK.create(0xFFE08A, 1.0),
+                    x, y, z, x, y, z,
+                    1.0f, 0.92f, 0.68f, 1.0f,
+                    0.0, -0.04, 0.0, 10, "", true);
+            spawnTracked(
+                    ParticleCatalog.WHITE_SMOKE.create(0xC2BCB2, 1.0),
+                    x, y, z, x, y, z,
+                    0.75f, 0.73f, 0.70f, 0.55f,
+                    0.0, 0.012, 0.0, 22,
+                    "vx=dx*0.02;vy=0.012;vz=dz*0.02;alpha=max(0,0.55*(1-t*0.045))",
+                    false);
         }
     }
 
@@ -174,32 +192,25 @@ public final class Runner {
         if (client == null || client.level == null) {
             return;
         }
-        int budget = MAX_TRACKED - TRACKED.size();
-        if (budget <= 0) {
-            return;
-        }
-        int bright = ColorUtil.vivid(color, 0.35);
-        for (int i = 0; i < 3 && budget > 0; i++) {
-            try {
-                Particle particle = ParticleUtil.spawnParticle(
-                        ParticleCatalog.DUST.create(bright, 1.4),
-                        x, y, z, x, y, z,
-                        1.0f, 1.0f, 1.0f, 1.0f,
-                        0.0, 0.0, 0.0, 9,
-                        "vx=x*0.02;vy=0.05;vz=z*0.02;alpha=max(0,1-t*0.11)",
-                        1.0, null);
-                if (particle != null) {
-                    TRACKED.add(particle);
-                    budget--;
-                }
-            } catch (RuntimeException ignored) {
-                // Cosmetic only.
-            }
+        int bright = ColorUtil.vivid(color, 0.42);
+        float cr = ((bright >> 16) & 0xFF) / 255f;
+        float cg = ((bright >> 8) & 0xFF) / 255f;
+        float cb = (bright & 0xFF) / 255f;
+        for (int i = 0; i < 4; i++) {
+            spawnTracked(
+                    ParticleCatalog.DUST.create(bright, 1.9),
+                    x, y, z, x, y, z,
+                    cr, cg, cb, 1.0f,
+                    0.0, 0.04, 0.0, 8,
+                    "vx=dx*0.03;vy=0.04;vz=dz*0.03;alpha=max(0,1-t*0.12)",
+                    true);
         }
     }
 
     /** Removes every particle spawned by this mod. */
     public static void clearAll() {
+        FireworkPhysicsEngine.clear();
+        FireworkGlowTracker.clear();
         for (Particle particle : TRACKED) {
             try {
                 particle.remove();

@@ -1251,8 +1251,92 @@ public final class DevAutoTest {
                     shot(client, "viewport_parabola.png");
                     if (client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
                         fw.devClick("act:stop");
-                        fw.devClick("ws:particle");
+                        com.particlepanel.panel.Runner.clearAll();
+                        // Verify v1.8 EffectParams JSON backward-compat + round-trip + physics profile ordering
+                        com.particlepanel.panel.Show legacyShow = com.particlepanel.panel.ShowCodec.fromJson(
+                                "{\"shots\":[{\"presetId\":\"peony_red\",\"time\":0,\"effects\":{\"gravity\":1.2}}]}");
+                        boolean legacyCompatOk = legacyShow != null && legacyShow.shots.size() == 1
+                                && Math.abs(legacyShow.shots.get(0).effects.gravity - 1.2) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.burstPower - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.drag - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.brightness - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.density - 1.0) < 1e-6;
+                        com.particlepanel.panel.Show customShow = new com.particlepanel.panel.Show();
+                        com.particlepanel.panel.Shot cs = new com.particlepanel.panel.Shot("crossette_red", 0);
+                        cs.scale = 4.2;
+                        cs.effects.burstPower = 1.6;
+                        cs.effects.drag = 0.8;
+                        cs.effects.brightness = 1.5;
+                        cs.effects.density = 1.2;
+                        customShow.shots.add(cs);
+                        com.particlepanel.panel.Show roundTripShow = com.particlepanel.panel.ShowCodec.fromJson(
+                                com.particlepanel.panel.ShowCodec.compact(customShow));
+                        boolean roundTripOk = roundTripShow != null && !roundTripShow.shots.isEmpty()
+                                && Math.abs(roundTripShow.shots.get(0).scale - 4.2) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.burstPower - 1.6) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.drag - 0.8) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.brightness - 1.5) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.density - 1.2) < 1e-6;
+                        boolean paramsCompatOk = legacyCompatOk && roundTripOk;
+
+                        boolean physicsOrderOk = com.particlepanel.panel.FireworkPhysicsProfile.of(
+                                com.particlepanel.panel.FireworkFamily.WILLOW).terminalVelocity()
+                                > com.particlepanel.panel.FireworkPhysicsProfile.of(
+                                        com.particlepanel.panel.FireworkFamily.PEONY).terminalVelocity();
+
+                        if (client.player != null && client.player.connection != null) {
+                            client.player.connection.sendCommand("time set midnight");
+                        }
+                        double yawRad = Math.toRadians(com.particlepanel.viewport.EditorCamera.yaw());
+                        double pitchRad = Math.toRadians(com.particlepanel.viewport.EditorCamera.pitch());
+                        double fxDirX = -Math.sin(yawRad) * Math.cos(pitchRad);
+                        double fxDirY = -Math.sin(pitchRad);
+                        double fxDirZ = Math.cos(yawRad) * Math.cos(pitchRad);
+                        double cx = com.particlepanel.viewport.EditorCamera.x() + fxDirX * 28.0;
+                        double cy = com.particlepanel.viewport.EditorCamera.y() + fxDirY * 28.0 + 4.0;
+                        double cz = com.particlepanel.viewport.EditorCamera.z() + fxDirZ * 28.0;
+
+                        com.particlepanel.panel.EffectParams boostFx = new com.particlepanel.panel.EffectParams();
+                        boostFx.brightness = 1.4;
+                        com.particlepanel.panel.FireworkPreset chry = com.particlepanel.panel.FireworkRegistry.byId("chrysanthemum_gold");
+                        com.particlepanel.panel.FireworkPreset willow = com.particlepanel.panel.FireworkRegistry.byId("willow_gold");
+                        com.particlepanel.panel.FireworkPreset cross = com.particlepanel.panel.FireworkRegistry.byId("crossette_red");
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(chry, new double[]{cx, cy, cz},
+                                3.4, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(willow, new double[]{cx - 10.0, cy + 2.0, cz},
+                                3.2, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(cross, new double[]{cx + 10.0, cy + 1.0, cz},
+                                3.2, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        log("viewport v18 setup paramsCompatOk=" + paramsCompatOk + " physicsOrderOk=" + physicsOrderOk);
+                        if (!paramsCompatOk || !physicsOrderOk) {
+                            log("viewport FAIL: v18 EffectParams compat or physics ordering check failed");
+                            done = true;
+                            return;
+                        }
                     }
+                    phase = 40;
+                    ticks = 0;
+                }
+            }
+            case 40 -> {
+                if (ticks > 16 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    int fbCount = com.particlepanel.panel.FireworkGlowTracker.trackedCount();
+                    int trkCount = com.particlepanel.panel.Runner.trackedCount();
+                    int activeStars = com.particlepanel.panel.FireworkPhysicsEngine.activeStarCount();
+                    boolean fullbrightOk = fbCount > 0 && trkCount > 80 && activeStars > 0;
+                    shot(client, "viewport_v18_firework_burst.png");
+                    log("viewport v18 fullbrightOk=" + fullbrightOk + " fullbright=" + fbCount
+                            + " tracked=" + trkCount + " activeStars=" + activeStars);
+                    if (!fullbrightOk) {
+                        log("viewport FAIL: v18 fullbright or active star tracking failed");
+                        done = true;
+                        return;
+                    }
+                    if (client.player != null && client.player.connection != null) {
+                        client.player.connection.sendCommand("time set noon");
+                    }
+                    com.particlepanel.panel.Runner.clearAll();
+                    fw.devClick("ws:particle");
                     phase = 3;
                     ticks = 0;
                 }
