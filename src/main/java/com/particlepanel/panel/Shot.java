@@ -16,6 +16,11 @@ public class Shot {
     public double offX;
     public double offY;
     public double offZ;
+    /** Whether a custom launch position is set; false = ground directly below burst. */
+    public boolean customLaunch;
+    public double launchX;
+    public double launchY;
+    public double launchZ;
     /** Random position spread around the shot position, in blocks. */
     public double spreadX;
     public double spreadY;
@@ -63,6 +68,10 @@ public class Shot {
         copy.offX = this.offX;
         copy.offY = this.offY;
         copy.offZ = this.offZ;
+        copy.customLaunch = this.customLaunch;
+        copy.launchX = this.launchX;
+        copy.launchY = this.launchY;
+        copy.launchZ = this.launchZ;
         copy.spreadX = this.spreadX;
         copy.spreadY = this.spreadY;
         copy.spreadZ = this.spreadZ;
@@ -87,6 +96,9 @@ public class Shot {
         this.offX = Layer.clamp(this.offX, -160, 160);
         this.offY = Layer.clamp(this.offY, -64, 160);
         this.offZ = Layer.clamp(this.offZ, -160, 160);
+        this.launchX = Layer.clamp(this.launchX, -160, 160);
+        this.launchY = Layer.clamp(this.launchY, -64, 160);
+        this.launchZ = Layer.clamp(this.launchZ, -160, 160);
         this.spreadX = Layer.clamp(this.spreadX, 0, 64);
         this.spreadY = Layer.clamp(this.spreadY, 0, 64);
         this.spreadZ = Layer.clamp(this.spreadZ, 0, 64);

@@ -163,7 +163,7 @@ public class TutorialScreen extends Screen {
         graphics.fill(x + 1, y + 1, x + w - 1, y + 18, 0xFF1A2030);
         Ui.text(graphics, this.font, "新手教程", x + 6, y + 5, Ui.ACCENT2);
         Ui.text(graphics, this.font, "第 " + (this.page + 1) + " / " + PAGES.length + " 页",
-                x + w - 6 - this.font.width("第 10 / 10 页"), y + 5, Ui.TEXT_DIM);
+                x + w - 6 - Ui.textWidth(this.font, "第 10 / 10 页"), y + 5, Ui.TEXT_DIM);
 
         String[] pageData = PAGES[this.page];
         int cy = y + 24;
@@ -203,7 +203,7 @@ public class TutorialScreen extends Screen {
         StringBuilder current = new StringBuilder();
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
-            if (this.font.width(current.toString() + c) > width && current.length() > 0) {
+            if (Ui.textWidth(this.font, current.toString() + c) > width && current.length() > 0) {
                 out.add(current.toString());
                 current.setLength(0);
             }

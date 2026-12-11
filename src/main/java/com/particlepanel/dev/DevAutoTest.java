@@ -127,6 +127,10 @@ public final class DevAutoTest {
             wheelTest(client);
             return;
         }
+        if (MODE.equals("viewport")) {
+            viewportTest(client);
+            return;
+        }
         switch (phase) {
             case 0 -> {
                 if (ticks > 80) {
@@ -157,7 +161,7 @@ public final class DevAutoTest {
                     ticks = 0;
                     return;
                 }
-                if (ticks < 2) {
+                if (ticks < 3) {
                     return;
                 }
                 ticks = 0;
@@ -554,7 +558,7 @@ public final class DevAutoTest {
                 }
             }
             case 2 -> {
-                if (ticks < 2) {
+                if (ticks < 3) {
                     return;
                 }
                 ticks = 0;
@@ -1102,6 +1106,413 @@ public final class DevAutoTest {
             screen.mouseScrolled(420, 220, 0, -3);
             log("wheel test editor2 " + before2 + " -> " + screen.devEditorScroll());
             done = true;
+        }
+    }
+
+    private static void viewportTest(Minecraft client) {
+        switch (phase) {
+            case 0 -> {
+                if (ticks > 70 && client.screen == null) {
+                    client.options.hideGui = false;
+                    client.setScreen(new com.particlepanel.ui.FireworkScreen());
+                    phase = 1;
+                    ticks = 0;
+                }
+            }
+            case 1 -> {
+                if (ticks > 20 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
+                    int[] vp = fw.devViewportRect();
+                    double eyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
+                    log("viewport firework open camActive=" + camActive + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", eyeDist)
+                            + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3]);
+                    if (!camActive || eyeDist > 0.5 || vp[2] <= 100 || vp[3] <= 100) {
+                        log("viewport FAIL: invalid firework viewport, inactive camera, or unexpected camera jump");
+                        done = true;
+                        return;
+                    }
+                    shot(client, "viewport_firework.png");
+                    int[] leftDock = com.particlepanel.ui.WorkspaceState.dockLayout().rect(
+                            com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    int[] statusRect = fw.devStatusBarRect();
+                    boolean statusAlignedOk = leftDock[3] > 0 && statusRect[3] > 0
+                            && (statusRect[1] + statusRect[3]) == (leftDock[1] + leftDock[3])
+                            && statusRect[0] == vp[0] && statusRect[2] == vp[2];
+                    int[] tbTick = com.particlepanel.ui.Ui.scrollThumbBounds(0, 480, 150, 300, 400);
+                    boolean thumbBoundsOk = tbTick[0] == 180 && tbTick[1] == 120;
+                    boolean timelineUxOk = fw.devTimelineTest();
+                    int[] grid3a = com.particlepanel.ui.ModalWindowFrame.galleryGrid(420, 854, 5);
+                    int[] grid3b = com.particlepanel.ui.ModalWindowFrame.galleryGrid(540, 854, 5);
+                    int[] grid4 = com.particlepanel.ui.ModalWindowFrame.galleryGrid(546, 854, 5);
+                    int[] gridWide = com.particlepanel.ui.ModalWindowFrame.galleryGrid(1800, 1920, 5);
+                    boolean galleryStretchOk = grid3a[0] == 3
+                            && grid3b[0] == 3 && grid3b[2] > grid3a[2] + 30 && grid3b[3] == grid3a[3]
+                            && grid4[0] == 4 && grid4[3] == grid3a[3]
+                            && gridWide[0] > 6 && gridWide[3] == grid4[3];
+                    com.particlepanel.ui.GalleryLayoutAnimator anim = new com.particlepanel.ui.GalleryLayoutAnimator();
+                    int[] aOut = new int[4];
+                    anim.beginFrame(3, 110, 0.05f);
+                    anim.step("c3", 0, 110, 170, 105, aOut);
+                    anim.endFrame();
+                    boolean animMidOk = false;
+                    boolean animNoOvershoot = aOut[0] == 0 && aOut[1] == 110 && aOut[2] == 170 && aOut[3] == 105;
+                    int prevX = aOut[0];
+                    int step1DeltaX = 0;
+                    int step2DeltaX = 0;
+                    for (int s = 1; s <= 16; s++) {
+                        anim.beginFrame(4, 110, 0.05f);
+                        anim.step("c3", 399, 0, 128, 105, aOut);
+                        anim.endFrame();
+                        if (s == 1) {
+                            step1DeltaX = aOut[0] - prevX;
+                            animMidOk = aOut[0] > 0 && aOut[0] < 399
+                                    && aOut[1] < 110 && aOut[1] > 0
+                                    && aOut[2] < 170 && aOut[2] > 128;
+                        } else if (s == 2) {
+                            step2DeltaX = aOut[0] - prevX;
+                        }
+                        if (aOut[0] < 0 || aOut[0] > 399 || aOut[1] < 0 || aOut[1] > 110
+                                || aOut[2] < 128 || aOut[2] > 170 || aOut[3] != 105) {
+                            animNoOvershoot = false;
+                        }
+                        prevX = aOut[0];
+                    }
+                    boolean animConverged = Math.abs(aOut[0] - 399) <= 1 && Math.abs(aOut[1]) <= 1
+                            && Math.abs(aOut[2] - 128) <= 1 && aOut[3] == 105;
+                    boolean galleryAnimOk = animMidOk && step2DeltaX > step1DeltaX && animNoOvershoot && animConverged;
+                    log("viewport ux statusAligned=" + statusAlignedOk + " thumbBounds=" + thumbBoundsOk
+                            + " timelineUx=" + timelineUxOk + " galleryStretch=" + galleryStretchOk
+                            + " galleryAnim=" + galleryAnimOk + " galleryCols=" + grid4[0] + "->" + gridWide[0]);
+                    if (!statusAlignedOk || !thumbBoundsOk || !timelineUxOk || !galleryStretchOk || !galleryAnimOk) {
+                        log("viewport FAIL: status bar alignment, thumb sync, timeline UX, or gallery stretch/anim check failed");
+                        done = true;
+                        return;
+                    }
+                    boolean fwGalOpened = fw.devClick("fwgal:open");
+                    log("viewport fwGalleryOpened=" + fwGalOpened);
+                    phase = 11;
+                    ticks = 0;
+                }
+            }
+            case 11 -> {
+                if (ticks > 6 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    shot(client, "viewport_fw_gallery.png");
+                    boolean fwGalClosed = fw.devClick("fwgal:close");
+                    log("viewport fwGalleryClosed=" + fwGalClosed);
+                    fw.devClick("vp:tab");
+                    phase = 10;
+                    ticks = 0;
+                }
+            }
+            case 10 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    shot(client, "viewport_hidden_ui.png");
+                    fw.devClick("vp:tab");
+
+                    Shot sel = fw.devShow().shots.get(0);
+                    double origBurstX = sel.offX;
+                    double origBurstY = sel.offY;
+                    double origBurstZ = sel.offZ;
+                    fw.devViewportGizmoDrag(4.3, 2.2, -1.7, false, false);
+                    boolean wholeOk = Math.abs((sel.offX - origBurstX) - 4.3) < 1e-6
+                            && Math.abs((sel.offY - origBurstY) - 2.2) < 1e-6
+                            && Math.abs((sel.offZ - origBurstZ) - (-1.7)) < 1e-6
+                            && sel.customLaunch;
+                    double afterWholeBurstX = sel.offX;
+                    double afterWholeLaunchX = sel.launchX;
+
+                    fw.devSelectPoint(true);
+                    fw.devViewportGizmoDrag(5.23, 0.0, 3.78, true, true);
+                    double snapCheckX = Math.abs(sel.launchX * 2.0 - Math.round(sel.launchX * 2.0));
+                    double snapCheckZ = Math.abs(sel.launchZ * 2.0 - Math.round(sel.launchZ * 2.0));
+                    boolean soloSnapOk = sel.customLaunch
+                            && Math.abs(sel.offX - afterWholeBurstX) < 1e-6
+                            && Math.abs(sel.launchX - afterWholeLaunchX) > 1.0
+                            && snapCheckX < 1e-6 && snapCheckZ < 1e-6;
+
+                    double[] lPt = {sel.launchX, sel.launchY, sel.launchZ};
+                    double[] bPt = {sel.offX, sel.offY, sel.offZ};
+                    double[] mid = com.particlepanel.viewport.GizmoMath.evalParabola(lPt, bPt, 0.5);
+                    boolean parabolaOk = mid[1] > (lPt[1] + bPt[1]) * 0.5 + 0.1;
+
+                    log("viewport drag wholeOk=" + wholeOk + " soloSnapOk=" + soloSnapOk + " parabolaOk=" + parabolaOk);
+                    if (!wholeOk || !soloSnapOk || !parabolaOk) {
+                        log("viewport FAIL: gizmo drag or parabola assertion failed");
+                        done = true;
+                        return;
+                    }
+                    fw.devClick("act:play");
+                    phase = 2;
+                    ticks = 0;
+                }
+            }
+            case 2 -> {
+                if (ticks > 32) {
+                    shot(client, "viewport_parabola.png");
+                    if (client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                        fw.devClick("act:stop");
+                        fw.devClick("ws:particle");
+                    }
+                    phase = 3;
+                    ticks = 0;
+                }
+            }
+            case 3 -> {
+                if (ticks > 20 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    boolean camActive = com.particlepanel.viewport.EditorCamera.isActive();
+                    boolean hideGuiWhileOpen = client.options.hideGui;
+                    int[] vp = ps.viewportRect();
+                    double panelEyeDist = com.particlepanel.viewport.EditorCamera.position().distanceTo(client.player.getEyePosition());
+                    boolean layerMoved = ps.devViewportGizmoDrag(2.34, 1.12, -0.78, false, true);
+
+                    log("viewport panel camActive=" + camActive + " hideGui=" + hideGuiWhileOpen
+                            + " eyeDist=" + String.format(java.util.Locale.ROOT, "%.2f", panelEyeDist)
+                            + " vp=" + vp[0] + "," + vp[1] + "," + vp[2] + "x" + vp[3] + " layerMoved=" + layerMoved);
+                    if (!camActive || !hideGuiWhileOpen || panelEyeDist > 0.5 || !layerMoved) {
+                        log("viewport FAIL: panel camera or hideGui check failed");
+                        done = true;
+                        return;
+                    }
+                    shot(client, "viewport_panel.png");
+                    boolean galOpened = ps.devClick("pcat:gallery");
+                    log("viewport galleryOpened=" + galOpened);
+                    phase = 30;
+                    ticks = 0;
+                }
+            }
+            case 30 -> {
+                if (ticks > 6 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_gallery.png");
+                    boolean galClosed = ps.devClick("pgal:close");
+                    boolean themeOpened = ps.devClick("vp:theme");
+                    log("viewport galleryClosed=" + galClosed + " themeOpened=" + themeOpened);
+                    phase = 31;
+                    ticks = 0;
+                }
+            }
+            case 31 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    com.particlepanel.ui.UiThemeConfig cfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int resetsBefore = com.particlepanel.ui.SystemFontRenderer.devAtlasResetCount();
+                    int savedPri = cfg.current().primaryRgb;
+                    for (int i = 0; i < 60; i++) {
+                        int rgb = com.particlepanel.panel.ColorUtil.hsv((i * 6.0) % 360.0, 0.85, 0.92);
+                        cfg.current().primaryRgb = rgb;
+                        com.particlepanel.ui.SystemFontRenderer.width(client.font,
+                                "RGB " + ((rgb >> 16) & 0xFF) + "," + ((rgb >> 8) & 0xFF) + "," + (rgb & 0xFF));
+                        com.particlepanel.ui.SystemFontRenderer.width(client.font,
+                                String.format(java.util.Locale.ROOT, "#%06X", rgb & 0xFFFFFF));
+                    }
+                    cfg.current().primaryRgb = savedPri;
+                    int resetsAfter = com.particlepanel.ui.SystemFontRenderer.devAtlasResetCount();
+                    boolean zeroFlicker = resetsAfter == resetsBefore;
+
+                    cfg.setFontSizePct(75);
+                    int lhSmall = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
+                    cfg.setFontSizePct(135);
+                    int lhLarge = com.particlepanel.ui.SystemFontRenderer.lineHeight(client.font);
+                    cfg.setFontSizePct(100);
+                    boolean fontSizeOk = lhLarge > lhSmall;
+
+                    boolean drawerOpened = ps.devClick("theme:font:toggle");
+                    log("viewport zeroFlicker=" + zeroFlicker + " resets=" + resetsBefore + "->" + resetsAfter
+                            + " fontSizeOk=" + fontSizeOk + " (" + lhSmall + "->" + lhLarge + ") drawerOpened=" + drawerOpened);
+                    if (!zeroFlicker || !fontSizeOk || !drawerOpened) {
+                        log("viewport FAIL: font flicker or font size check failed");
+                        done = true;
+                        return;
+                    }
+                    phase = 32;
+                    ticks = 0;
+                }
+            }
+            case 32 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme_font_drawer.png");
+                    boolean pickAlt = ps.devClick("theme:font:pick:1");
+                    boolean reopen = ps.devClick("theme:font:toggle");
+                    boolean pickSys = ps.devClick("theme:font:pick:0");
+                    boolean vsOk = ps.devClick("theme:preset:VS");
+                    boolean vscOk = ps.devClick("theme:preset:VSCODE");
+                    boolean gOk = ps.devClick("theme:preset:GOOGLE");
+                    boolean winOk = ps.devClick("theme:preset:WINDOWS_TILE");
+                    boolean axOk = ps.devClick("theme:preset:AXIOM");
+                    log("viewport themeSwitch vs=" + vsOk + " vsc=" + vscOk + " google=" + gOk
+                            + " tile=" + winOk + " axiom=" + axOk + " fontDrawer=" + (pickAlt && reopen && pickSys));
+                    phase = 33;
+                    ticks = 0;
+                }
+            }
+            case 33 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme.png");
+                    ps.devClick("theme:preset:GOOGLE");
+                    phase = 34;
+                    ticks = 0;
+                }
+            }
+            case 34 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_theme_google.png");
+                    ps.devClick("theme:preset:AXIOM");
+                    com.particlepanel.ui.UiThemeConfig.get().current().cornerRadius = 6;
+                    phase = 35;
+                    ticks = 0;
+                }
+            }
+            case 35 -> {
+                if (ticks > 2 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    com.particlepanel.ui.UiThemeConfig tcfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int panelR = tcfg.panelRadius();
+                    int topHeaderR = tcfg.topHeaderRadius();
+                    int cardR = tcfg.cardRadius();
+                    int btnR = tcfg.buttonRadius(12);
+                    int microR = tcfg.microRadius(8);
+                    boolean radiiOk = panelR == 6 && topHeaderR == 5 && cardR == 4 && btnR == 4 && microR == 2;
+                    log("viewport concentricRadiiOk=" + radiiOk + " panel=" + panelR + " header=" + topHeaderR
+                            + " card=" + cardR + " btn=" + btnR + " micro=" + microR);
+                    if (!radiiOk) {
+                        log("viewport FAIL: concentric radius check failed");
+                        done = true;
+                        return;
+                    }
+                    shot(client, "viewport_theme_radius6.png");
+                    tcfg.current().cornerRadius = 0;
+                    ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+
+                    com.particlepanel.ui.UiLayoutConfig lcfg = com.particlepanel.ui.UiLayoutConfig.get();
+                    com.particlepanel.ui.UiLayoutConfig.PanelPlacement ins =
+                            lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR);
+                    ins.zone = com.particlepanel.ui.UiLayoutConfig.DockZone.FLOATING;
+                    ins.anchor = com.particlepanel.ui.UiLayoutConfig.AnchorPoint.TOP_RIGHT;
+                    ins.relOffsetX = -0.04;
+                    ins.relOffsetY = 0.05;
+                    ins.widthFrac = 0.22;
+                    ins.heightFrac = 0.45;
+                    ins.collapsed = false;
+                    phase = 36;
+                    ticks = 0;
+                }
+            }
+            case 36 -> {
+                if (ticks > 12 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_v172_custom_float.png");
+                    boolean layOpen = ps.devClick("vp:layout");
+                    log("viewport layoutDialogOpened=" + layOpen);
+                    if (!layOpen) {
+                        log("viewport FAIL: layout dialog open failed");
+                        done = true;
+                        return;
+                    }
+                    phase = 37;
+                    ticks = 0;
+                }
+            }
+            case 37 -> {
+                if (ticks > 5 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    ps.devClick("layout:save:0");
+                    phase = 38;
+                    ticks = 0;
+                }
+            }
+            case 38 -> {
+                if (ticks > 4 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    shot(client, "viewport_v172_layout_dialog.png");
+                    com.particlepanel.ui.UiLayoutConfig lcfg = com.particlepanel.ui.UiLayoutConfig.get();
+                    ps.devClick("layout:reset");
+                    boolean resetOk = lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR).zone
+                            == com.particlepanel.ui.UiLayoutConfig.DockZone.RIGHT;
+                    ps.devClick("layout:load:0");
+                    com.particlepanel.ui.UiLayoutConfig.PanelPlacement loadedIns =
+                            lcfg.activePlacement(com.particlepanel.ui.UiLayoutConfig.DockId.INSPECTOR);
+                    boolean loadOk = loadedIns.zone == com.particlepanel.ui.UiLayoutConfig.DockZone.FLOATING
+                            && loadedIns.anchor == com.particlepanel.ui.UiLayoutConfig.AnchorPoint.TOP_RIGHT
+                            && Math.abs(loadedIns.widthFrac - 0.22) < 0.01;
+                    ps.devClick("layout:clear:0");
+                    ps.devClick("layout:reset");
+                    boolean layoutPresetsOk = resetOk && loadOk;
+                    log("viewport layoutPresetsOk=" + layoutPresetsOk + " resetOk=" + resetOk + " loadOk=" + loadOk);
+                    if (!layoutPresetsOk) {
+                        log("viewport FAIL: layout preset round-trip failed");
+                        done = true;
+                        return;
+                    }
+                    // Verify v1.7.2-beta.2 features: camera speed control, modal opacity, dock shade & section collapse
+                    double defSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(42.5);
+                    double setSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(0.01);
+                    double minSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(999.0);
+                    double maxSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(defSpeed);
+                    double roundTrip = com.particlepanel.viewport.ViewportController.normToSpeed(
+                            com.particlepanel.viewport.ViewportController.speedToNorm(12.5));
+                    boolean speedOk = Math.abs(defSpeed - 1.0) < 1e-6 && Math.abs(setSpeed - 42.5) < 1e-6
+                            && Math.abs(minSpeed - 0.1) < 1e-6 && Math.abs(maxSpeed - 100.0) < 1e-6
+                            && Math.abs(roundTrip - 12.5) < 0.05;
+
+                    com.particlepanel.ui.UiThemeConfig tcfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int defModalOp = tcfg.current().modalOpacity;
+                    tcfg.current().modalOpacity = 10;
+                    tcfg.current().clamp();
+                    int clampedModalOp = tcfg.current().modalOpacity;
+                    tcfg.current().modalOpacity = defModalOp;
+                    boolean modalOpacityOk = defModalOp == 96 && clampedModalOp == 50;
+
+                    com.particlepanel.ui.DockLayoutManager dlm = com.particlepanel.ui.WorkspaceState.dockLayout();
+                    ps.devClick("layout:close");
+                    ps.devClick("sec:geom");
+                    ps.devClick("sec:timepos.offset");
+                    dlm.toggleShaded(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    phase = 39;
+                    ticks = 0;
+                    log("viewport speedOk=" + speedOk + " modalOpacityOk=" + modalOpacityOk);
+                    if (!speedOk || !modalOpacityOk) {
+                        log("viewport FAIL: camera speed or modal opacity check failed");
+                        done = true;
+                        return;
+                    }
+                }
+            }
+            case 39 -> {
+                if (ticks > 8 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    com.particlepanel.ui.DockLayoutManager dlm = com.particlepanel.ui.WorkspaceState.dockLayout();
+                    int[] libRect = dlm.rect(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    boolean shadedOk = libRect[3] > 0 && libRect[3] <= 16;
+                    shot(client, "viewport_v172b2_collapsed.png");
+                    dlm.toggleShaded(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    ps.devClick("sec:geom");
+                    ps.devClick("sec:timepos.offset");
+                    log("viewport shadedOk=" + shadedOk + " shadedH=" + libRect[3]);
+                    if (!shadedOk) {
+                        log("viewport FAIL: level-1 dock shade height check failed");
+                        done = true;
+                        return;
+                    }
+                    // Multi-layer P toggle close check from open workspace
+                    ps.devClick("vp:layout");
+                    ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
+                    phase = 4;
+                    ticks = 0;
+                }
+            }
+            case 4 -> {
+                if (ticks > 6) {
+                    boolean camOff = !com.particlepanel.viewport.EditorCamera.isActive();
+                    boolean hideGuiRestored = !client.options.hideGui;
+                    boolean closed = client.screen == null;
+                    log("viewport close closed=" + closed + " camOff=" + camOff + " hideGuiRestored=" + hideGuiRestored);
+                    if (closed && camOff && hideGuiRestored) {
+                        log("viewport test PASSED");
+                    } else {
+                        log("viewport FAIL: close toggle or hideGui restoration failed");
+                    }
+                    done = true;
+                }
+            }
+            default -> {
+            }
         }
     }
 

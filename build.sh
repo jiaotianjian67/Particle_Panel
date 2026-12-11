@@ -29,6 +29,7 @@ add() {
 }
 
 add "${LIBS}/net/fabricmc/fabric-loader/0.19.3/fabric-loader-0.19.3.jar"
+add "${LIBS}/net/fabricmc/sponge-mixin/0.17.3+mixin.0.8.7/sponge-mixin-0.17.3+mixin.0.8.7.jar"
 add "${LIBS}/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1.jar"
 add "${LIBS}/org/lwjgl/lwjgl-glfw/3.4.1/lwjgl-glfw-3.4.1.jar"
 add "${LIBS}/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar"
@@ -63,7 +64,7 @@ if [ -f "${ROOT}/LICENSE" ]; then
   cp "${ROOT}/LICENSE" "${ROOT}/out/classes/LICENSE"
 fi
 
-VERSION="1.6.0+26.1.2"
+VERSION="1.7.2+26.1.2"
 JAR="${ROOTW}\\dist\\particlepanel-${VERSION}.jar"
 "${JDK}/jar.exe" cf "${JAR}" -C "${ROOTW}\\out\\classes" .
 echo "Built ${JAR}"

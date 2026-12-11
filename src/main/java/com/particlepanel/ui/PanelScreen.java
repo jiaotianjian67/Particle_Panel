@@ -13,9 +13,19 @@ import com.particlepanel.panel.PresetKind;
 import com.particlepanel.panel.Runner;
 import com.particlepanel.panel.Scene;
 import com.particlepanel.panel.SceneStore;
+import com.particlepanel.viewport.EditorCamera;
+import com.particlepanel.viewport.GizmoMath;
+import com.particlepanel.viewport.GizmoRenderer;
+import com.particlepanel.viewport.ViewportController;
+import com.particlepanel.viewport.ViewportScreen;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,6 +33,7 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The particle preset panel.
@@ -31,7 +42,7 @@ import net.minecraft.network.chat.Component;
  * collected during drawing and consumed by the mouse handlers (immediate mode), which keeps
  * the layout logic in one place and avoids depending on the (fast moving) widget classes.</p>
  */
-public class PanelScreen extends Screen {
+public class PanelScreen extends Screen implements ViewportScreen {
     private static final int KEY_ESC = 256;
     private static final int KEY_ENTER = 257;
     private static final int KEY_TAB = 258;
@@ -41,6 +52,7 @@ public class PanelScreen extends Screen {
     private static final int KEY_LEFT = 263;
     private static final int KEY_HOME = 268;
     private static final int KEY_END = 269;
+    private static final int PRESET_ROW_H = 19;
 
     private static final int[] PALETTE = {
             0xFFFFFF, 0xFF3355, 0xFF8800, 0xFFD700, 0x66FF66, 0x33FFCC,
@@ -79,8 +91,55 @@ public class PanelScreen extends Screen {
     private boolean loadOpen;
     private int dialogScroll;
 
+    private final ViewportController viewport = WorkspaceState.viewport(this, new LayerViewportAdapter());
+    private final UiThemeDialog themeDialog = new UiThemeDialog();
+    private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
+    private final ModalWindowFrame galleryWindow = new ModalWindowFrame("pgal");
+    private final Set<String> collapsedSections = new HashSet<>();
+    private final Map<String, Float> secExpand = new HashMap<>();
+    private boolean suppressHot;
+    private final SmoothScroll presetScrollState = new SmoothScroll();
+    private final SmoothScroll layerScrollState = new SmoothScroll();
+    private final SmoothScroll paramScrollState = new SmoothScroll();
+    private final SmoothScroll galleryScrollState = new SmoothScroll();
+    private final SmoothScroll loadScrollState = new SmoothScroll();
+    private final GalleryLayoutAnimator galleryAnim = new GalleryLayoutAnimator();
+    private final int[] galleryCardRect = new int[4];
+    private final int[] presetScrollRect = new int[4];
+    private final int[] layerScrollRect = new int[4];
+    private final int[] paramScrollRect = new int[4];
+    private final int[] loadScrollRect = new int[4];
+    private final int[] galleryScrollRect = new int[4];
+    private int loadTotalH;
+    private int loadMaxScroll;
+    private int galleryTotalH;
+    private int scrollDrag; // 1=preset, 2=layer, 3=param, 4=gallery, 5=loadDialog
+    private int scrollDragGrab;
+    private int presetCategory; // 0=全部, 1=基础几何, 2=螺旋流体, 3=天体特效
+    private boolean presetGalleryOpen;
+    private int presetGalleryScroll;
+    private int presetGalleryMaxScroll;
+    private int presetGalleryY;
+    private int presetGalleryH;
+    private boolean altOriginMode;
+    private int topBarH = 15;
+    private int presetAreaX;
+    private int presetAreaW;
+    private int layerAreaX;
+    private int layerAreaW;
+    private int paramAreaX;
+    private int paramAreaW;
+
+    private Layer snapLayer;
+    private boolean snapDragOrigin;
+    private double snapOrigX;
+    private double snapOrigY;
+    private double snapOrigZ;
+    private OriginMode snapOrigMode;
+
     public PanelScreen() {
         super(Component.literal("粒子面板"));
+        this.scene = WorkspaceState.particleScene();
     }
 
     private static Scene createDefaultScene() {
@@ -104,6 +163,32 @@ public class PanelScreen extends Screen {
     }
 
     @Override
+    protected void init() {
+        super.init();
+        Minecraft client = Minecraft.getInstance();
+        double[] base = Runner.resolveOrigin(client, this.scene);
+        Layer layer = layerOrNull();
+        Vec3 target = layer == null
+                ? new Vec3(base[0], base[1], base[2])
+                : new Vec3(base[0] + layer.offX, base[1] + layer.offY, base[2] + layer.offZ);
+        EditorCamera.activate(client, target);
+    }
+
+    @Override
+    public void removed() {
+        EditorCamera.deactivate();
+        super.removed();
+    }
+
+    @Override
+    public void onClose() {
+        WorkspaceState.dockLayout().mouseReleased(false);
+        UiAnimator.clear();
+        EditorCamera.deactivate();
+        super.onClose();
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
     }
@@ -114,8 +199,30 @@ public class PanelScreen extends Screen {
     }
 
     @Override
+    public int[] viewportRect() {
+        return WorkspaceState.dockLayout().viewportRect();
+    }
+
+    @Override
+    public boolean isPointInViewport(double mx, double my) {
+        return !hasModalDialog() && WorkspaceState.dockLayout().isPointInViewport(mx, my);
+    }
+
+    @Override
+    public boolean hasModalDialog() {
+        return this.loadOpen || this.helpOpen || this.themeDialog.isOpen() || this.layoutDialog.isOpen() || this.presetGalleryOpen;
+    }
+
+    @Override
+    public boolean isTextEditing() {
+        return this.editKey != null || this.themeDialog.isEditingHex() || this.viewport.isEditingSpeed();
+    }
+
+    @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        graphics.fill(0, 0, this.width, this.height, Ui.BG_DIM);
+        if (hasModalDialog()) {
+            graphics.fill(0, 0, this.width, this.height, 0x77000000);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -125,6 +232,9 @@ public class PanelScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         try {
+            UiAnimator.beginFrame();
+            PresetPreviewAtlas.beginFrame();
+            SystemFontRenderer.beginFrame();
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
@@ -138,11 +248,29 @@ public class PanelScreen extends Screen {
                 this.selected = 0;
             }
             drawMain(graphics);
+            this.viewport.updateFrame(Minecraft.getInstance(), mouseX, mouseY, this.width, this.height);
+            if (!hasModalDialog()) {
+                boolean alt = ViewportController.isAltDown(Minecraft.getInstance()) || this.altOriginMode;
+                this.viewport.drawOverlayHud(graphics, this.font, Minecraft.getInstance(),
+                        alt ? "Alt移动场景原点" : "移动选中层");
+            }
             if (this.loadOpen) {
                 drawLoadDialog(graphics);
             }
             if (this.helpOpen) {
                 drawHelp(graphics);
+            }
+            if (this.presetGalleryOpen) {
+                drawPresetGallery(graphics);
+            }
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
+            }
+            if (this.themeDialog.isOpen()) {
+                this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
+            }
+            if (!hasModalDialog() && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
+                drawHoverTooltip(graphics);
             }
         } catch (RuntimeException e) {
             if (!reportedDrawFailure) {
@@ -157,238 +285,508 @@ public class PanelScreen extends Screen {
     private static boolean reportedDrawFailure;
 
     private void drawMain(GuiGraphicsExtractor g) {
-        int pw = Math.min(700, this.width - 12);
-        int ph = Math.min(420, this.height - 12);
-        if (pw < 240) {
-            pw = Math.max(140, this.width - 4);
+        UiThemeConfig cfg = Ui.theme();
+        DockLayoutManager dock = WorkspaceState.dockLayout();
+        int tileGap = cfg.tileGapPx();
+        int pad = 2;
+        int topH = 15;
+        int footerH = 29;
+        this.topBarH = topH;
+        boolean hidden = this.viewport.panelsHidden();
+        dock.resolve(this.width, this.height, topH, footerH, tileGap, hidden);
+        if (!hasModalDialog()) {
+            dock.updateHover(this.mouseX, this.mouseY);
         }
-        if (ph < 170) {
-            ph = Math.max(120, this.height - 4);
-        }
-        int px = (this.width - pw) / 2;
-        int py = (this.height - ph) / 2;
 
-        Ui.frame(g, px, py, pw, ph, Ui.PANEL_BG, Ui.BORDER);
-        int pad = 5;
-        int headerH = 16;
-        int footerH = 33;
-        int gap = 4;
+        // Sleek Axiom-style top menu bar with two parallel equal-tier workspace tabs
+        g.fill(0, 0, this.width, topH, cfg.topBarBg());
+        g.fill(0, topH - 1, this.width, topH, cfg.border());
 
-        // header
-        g.fill(px + 1, py + 1, px + pw - 1, py + headerH, 0xFF1A2030);
-        Ui.textShadow(g, this.font, "粒子面板", px + pad, py + 4, Ui.ACCENT);
-        int nameX = px + pad + 52;
-        int nameW = Math.min(110, Math.max(60, pw / 4));
-        int nameH = 11;
+        int bx = 2;
+        int tab1X = bx;
+        bx = topTab(g, bx, 2, "粒子系统", "ws:particle", true);
+        int tab1W = bx - tab1X - 2;
+        bx = topTab(g, bx, 2, "烟花秀", "ws:firework", false);
+        Ui.slidingIndicator(g, "ind:wsTab", tab1X + 3, Math.max(8, tab1W - 6), topH - 2, 2, cfg.accent2());
+        g.fill(bx, 2, bx + 1, topH - 2, cfg.border());
+        bx += 4;
+
+        int nameW = Math.min(72, Math.max(42, this.width / 11));
         boolean editingName = "NAME".equals(this.editKey);
-        drawValueBox(g, nameX, py + 3, nameW, nameH, "NAME", editingName ? this.editBuffer : this.scene.name, 0);
-        hot("e:NAME", nameX, py + 3, nameW, nameH);
+        drawValueBox(g, bx, 2, nameW, 11, "NAME", editingName ? this.editBuffer : this.scene.name, 0);
+        hot("e:NAME", bx, 2, nameW, 11);
+        bx += nameW + 4;
+
+        bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
+        bx = topPill(g, bx, 2, "布局", "vp:layout", this.layoutDialog.isOpen());
+        boolean altMode = ViewportController.isAltDown(Minecraft.getInstance()) || this.altOriginMode;
+        bx = topPill(g, bx, 2, altMode ? "轴:原点(Alt)" : "轴:层", "vp:origin", altMode);
+        bx = topPill(g, bx, 2, "聚焦F", "vp:focus", false);
+        bx = topPill(g, bx, 2, hidden ? "显UI" : "隐UI", "vp:tab", hidden);
+
+        boolean colLib = dock.isCollapsed(UiLayoutConfig.DockId.LIBRARY);
+        boolean colTl = dock.isCollapsed(UiLayoutConfig.DockId.TIMELINE);
+        boolean colIns = dock.isCollapsed(UiLayoutConfig.DockId.INSPECTOR);
+        int rightCtrlX = this.width - 70;
+        topPill(g, rightCtrlX, 2, colLib ? "+左" : "左", "vp:cl", !colLib);
+        topPill(g, rightCtrlX + 18, 2, colTl ? "+下" : "下", "vp:cb", !colTl);
+        topPill(g, rightCtrlX + 36, 2, colIns ? "+右" : "右", "vp:cr", !colIns);
+        topPill(g, rightCtrlX + 54, 2, "×", "act:close", false);
 
         String info = this.statusTicks > 0 ? this.status
-                : ("粒子 " + Runner.trackedCount() + " / 场景 " + this.scene.totalParticles()
-                + (Runner.isLooping() ? "  · 循环中" : ""));
-        int infoColor = this.statusTicks > 0 ? Ui.WARN : Ui.TEXT_DIM;
-        int infoMax = pw - (nameX - px) - nameW - pad * 2 - 4;
-        String infoText = Ui.fit(this.font, info, Math.max(0, infoMax));
-        if (!infoText.isEmpty()) {
-            Ui.text(g, this.font, infoText, px + pw - pad - this.font.width(infoText), py + 4, infoColor);
+                : ("粒子 " + Runner.trackedCount() + "/" + this.scene.totalParticles()
+                + (Runner.isLooping() ? " · 循环" : ""));
+        int infoColor = this.statusTicks > 0 ? cfg.warn() : cfg.textDim();
+        int infoAvail = rightCtrlX - bx - 6;
+        if (infoAvail > 24) {
+            String infoText = Ui.fit(this.font, info, infoAvail);
+            Ui.text(g, this.font, infoText, rightCtrlX - 4 - Ui.textWidth(this.font, infoText), 4, infoColor);
         }
 
-        // columns
-        int contentY = py + headerH + pad;
-        int contentH = ph - headerH - footerH - pad * 2;
-        if (contentH < 60) {
-            contentH = 60;
+        // Draw docked panels first, then floating panels so floating frames stack cleanly above
+        UiLayoutConfig.LayoutSnapshot snap = UiLayoutConfig.get().active();
+        for (int pass = 0; pass < 2; pass++) {
+            boolean drawFloating = (pass == 1);
+            for (UiLayoutConfig.DockId id : UiLayoutConfig.DockId.values()) {
+                boolean isFloating = snap.get(id).zone == UiLayoutConfig.DockZone.FLOATING;
+                if (isFloating != drawFloating) {
+                    continue;
+                }
+                int[] r = dock.rect(id);
+                if (r[2] <= 0 || r[3] <= 0) {
+                    if (id == UiLayoutConfig.DockId.LIBRARY) {
+                        this.presetAreaW = 0;
+                        this.presetListH = 0;
+                    } else if (id == UiLayoutConfig.DockId.INSPECTOR) {
+                        this.paramAreaW = 0;
+                        this.paramAreaH = 0;
+                    } else {
+                        this.layerAreaW = 0;
+                        this.layerListH = 0;
+                    }
+                    continue;
+                }
+                g.enableScissor(r[0], r[1], r[0] + r[2], r[1] + r[3]);
+                switch (id) {
+                    case LIBRARY -> {
+                        this.presetAreaX = r[0];
+                        this.presetAreaW = r[2];
+                        drawPresetColumn(g, r[0], r[1], r[2], r[3]);
+                    }
+                    case INSPECTOR -> {
+                        this.paramAreaX = r[0];
+                        this.paramAreaW = r[2];
+                        drawParamColumn(g, r[0], r[1], r[2], r[3]);
+                    }
+                    case TIMELINE -> {
+                        this.layerAreaX = r[0];
+                        this.layerAreaW = r[2];
+                        drawLayerColumn(g, r[0], r[1], r[2], r[3]);
+                    }
+                }
+                g.disableScissor();
+            }
         }
-        int leftW = Math.max(84, Math.min(148, pw * 22 / 100));
-        int midW = Math.max(74, Math.min(132, pw * 18 / 100));
-        int rightX = px + pad + leftW + gap + midW + gap;
-        int rightW = px + pw - pad - rightX;
-        if (rightW < 110) {
-            int deficit = 110 - rightW;
-            int cutLeft = Math.min(deficit / 2, leftW - 70);
-            leftW -= cutLeft;
-            deficit -= cutLeft;
-            int cutMid = Math.min(deficit, midW - 62);
-            midW -= cutMid;
-            rightX = px + pad + leftW + gap + midW + gap;
-            rightW = px + pw - pad - rightX;
+        if (!hidden) {
+            int fy = this.height - footerH;
+            Ui.roundedFill(g, 0, fy, this.width, footerH, 0, cfg.topBarBg());
+            g.fill(0, fy, this.width, fy + 1, cfg.border());
+            drawFooter(g, pad, fy + 2, this.width - pad * 2, footerH - 3);
+            dock.renderOverlay(g, this.font);
+            if (!hasModalDialog()) {
+                dock.applyCursor(g);
+            }
         }
-        if (rightW < 60) {
-            rightW = Math.max(60, rightW);
-        }
+    }
 
-        drawPresetColumn(g, px + pad, contentY, leftW, contentH);
-        drawLayerColumn(g, px + pad + leftW + gap, contentY, midW, contentH);
-        drawParamColumn(g, rightX, contentY, rightW, contentH);
+    private int topTab(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
+        UiThemeConfig cfg = Ui.theme();
+        int w = Ui.textWidth(this.font, label) + 10;
+        boolean hov = isHover(x, y, w, 11);
+        float hovT = UiAnimator.hoverLevel("tab:" + id, hov);
+        int fill = active ? cfg.headerBg(true) : Ui.lerpColor(0x00000000, cfg.btnFill(true, true), hovT);
+        int border = active ? cfg.accent() : Ui.lerpColor(cfg.border(), cfg.borderHover(), hovT);
+        Ui.roundedFrame(g, x, y, w, 11, cfg.controlRadius(11), fill, border);
+        Ui.text(g, this.font, label, x + 5, y + 2, active ? 0xFFFFFFFF : Ui.lerpColor(cfg.textDim(), 0xFFFFFFFF, hovT * 0.7));
+        hot(id, x, y, w, 11);
+        return x + w + 2;
+    }
 
-        // footer
-        int fy = py + ph - footerH;
-        g.fill(px + 1, fy, px + pw - 1, py + ph - 1, 0xFF161B26);
-        drawFooter(g, px + pad, fy + 2, pw - pad * 2, footerH - 4);
+    private int topPill(GuiGraphicsExtractor g, int x, int y, String label, String id, boolean active) {
+        int w = Ui.textWidth(this.font, label) + 6;
+        boolean hov = isHover(x, y, w, 11);
+        Ui.button(g, this.font, x, y, w, 11, label, hov, true, active);
+        hot(id, x, y, w, 11);
+        return x + w + 2;
+    }
+
+    private static final String[] PRESET_CAT_NAMES = {"全部", "基础几何", "螺旋流体", "天体特效"};
+
+    private List<PresetKind> filteredPresets() {
+        if (this.presetCategory <= 0) {
+            return List.of(PresetKind.values());
+        }
+        List<PresetKind> out = new ArrayList<>();
+        for (PresetKind k : PresetKind.values()) {
+            int cat = switch (k) {
+                case SPHERE, RING, HEART, STAR, SNOWFLAKE, CUBE -> 1;
+                case HELIX, DNA, WAVE, TORNADO, VORTEX -> 2;
+                case GALAXY, FIREWORK, ORBIT -> 3;
+            };
+            if (cat == this.presetCategory) {
+                out.add(k);
+            }
+        }
+        return out;
     }
 
     private void drawPresetColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "预设库", x + 4, y + 3, Ui.ACCENT2);
-        int listY = y + 14;
-        int listH = h - 16;
+        UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.LIBRARY);
+        Ui.dockPanel(g, x, y, w, h, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "预设库", true, true, shaded);
+        int galW = 24;
+        Ui.button(g, this.font, x + w - 2 - galW, y + 1, galW, 11, "图库",
+                isHover(x + w - 2 - galW, y + 1, galW, 11), true, this.presetGalleryOpen);
+        hot("pcat:gallery", x + w - 2 - galW, y + 1, galW, 11);
+        if (shaded) {
+            this.presetListH = 0;
+            this.presetScrollRect[2] = 0;
+            return;
+        }
+
+        List<PresetKind> list = filteredPresets();
+        int catY = y + 14;
+        int btn = 11;
+        Ui.button(g, this.font, x + 2, catY, btn, 10, "<", isHover(x + 2, catY, btn, 10), true);
+        Ui.button(g, this.font, x + w - 2 - btn, catY, btn, 10, ">", isHover(x + w - 2 - btn, catY, btn, 10), true);
+        String catLabel = PRESET_CAT_NAMES[Math.max(0, Math.min(PRESET_CAT_NAMES.length - 1, this.presetCategory))] + " (" + list.size() + ")";
+        Ui.text(g, this.font, Ui.fit(this.font, catLabel, w - 28), x + 15, catY + 1, cfg.text());
+        hot("pcat:prev", x + 2, catY, btn, 10);
+        hot("pcat:next", x + w - 2 - btn, catY, btn, 10);
+
+        int listY = catY + 12;
+        int listH = Math.max(0, h - (listY - y) - 2);
         this.presetListY = listY;
         this.presetListH = listH;
-        int rowH = 13;
-        int total = PresetKind.values().length * rowH;
+        int rowH = PRESET_ROW_H;
+        int total = list.size() * rowH;
         this.maxPresetScroll = Math.max(0, total - listH);
-        if (this.presetScroll > this.maxPresetScroll) {
-            this.presetScroll = this.maxPresetScroll;
-        }
+        this.presetScrollState.setMax(this.maxPresetScroll);
+        this.presetScroll = this.presetScrollState.update();
+        int thumbW = 28;
+        int thumbH = 15;
+        int rowR = cfg.microRadius(rowH);
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.presetScroll;
-        for (PresetKind kind : PresetKind.values()) {
+        for (PresetKind kind : list) {
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hovered = visible && isHover(x + 1, ry, w - 8, rowH - 1) && inList();
-            if (hovered) {
-                g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, 0x553F6E8E);
+            boolean hovered = visible && isHover(x + 1, ry, w - 3 - sbW, rowH - 1) && inList();
+            float hovT = visible ? UiAnimator.hoverLevel("prow:" + kind.ordinal(), hovered) : 0.0f;
+            if (visible && hovT > 0.02f) {
+                Ui.roundedFill(g, x + 2, ry, w - 5 - sbW, rowH - 1, rowR, UiAnimator.withAlpha(cfg.rowHoverFill(), hovT));
             }
             if (visible) {
-                Ui.text(g, this.font, Ui.fit(this.font, kind.zh, w - 20), x + 4, ry + 2, hovered ? 0xFFFFFFFF : Ui.TEXT);
-                Ui.text(g, this.font, "+", x + w - 10, ry + 2, hovered ? Ui.OK : Ui.TEXT_DIM);
-                hot("preset:" + kind.ordinal(), x + 1, ry, w - 2, rowH - 1);
+                int tx = x + 3;
+                int ty = ry + 2;
+                PresetPreviewAtlas.drawParticle(g, kind, tx, ty, thumbW, thumbH);
+                Ui.text(g, this.font, Ui.fit(this.font, kind.zh, w - thumbW - 18 - sbW), tx + thumbW + 4, ry + 1, hovered ? 0xFFFFFFFF : cfg.text());
+                Ui.text(g, this.font, Ui.fit(this.font, kind.en, w - thumbW - 18 - sbW), tx + thumbW + 4, ry + 10, cfg.textDim());
+                Ui.text(g, this.font, "+", x + w - 8 - sbW, ry + 5, hovered ? cfg.ok() : cfg.textDim());
+                hot("preset:" + kind.ordinal(), x + 1, ry, w - 2 - sbW, rowH - 1);
+                hot("pcat:preview:" + kind.ordinal(), tx, ty, thumbW, thumbH);
             }
             ry += rowH;
         }
         g.disableScissor();
-        drawScrollBar(g, x + w - 3, listY, 2, listH, this.presetScroll, this.maxPresetScroll, total);
+        setRect(this.presetScrollRect, x + w - sbW - 2, listY, sbW, listH);
+        Ui.verticalScrollBar(g, "p:preset", this.presetScrollRect[0], this.presetScrollRect[1], this.presetScrollRect[2], this.presetScrollRect[3],
+                this.presetScroll, this.maxPresetScroll, total, this.mouseX, this.mouseY, this.scrollDrag == 1);
     }
 
     private void drawLayerColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
-        Ui.text(g, this.font, "组合层 " + this.scene.layers.size(), x + 4, y + 3, Ui.ACCENT2);
-        int buttons = 24;
+        UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.TIMELINE);
+        Ui.dockPanel(g, x, y, w, h, false);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "组合层 " + this.scene.layers.size(), false, true, shaded);
+
+        boolean has = layerOrNull() != null;
+        int opX = w >= 180 ? (x + 68) : (x + Math.max(36, w - 104));
+        if (w >= 145) {
+            button(g, opX, y + 1, 24, 11, "复制", has, "layer:dup");
+            button(g, opX + 26, y + 1, 24, 11, "删除", has, "layer:del");
+            button(g, opX + 52, y + 1, 24, 11, "上移", has, "layer:up");
+            button(g, opX + 78, y + 1, 24, 11, "下移", has, "layer:down");
+        } else {
+            button(g, x + w - 52, y + 1, 24, 11, "复制", has, "layer:dup");
+            button(g, x + w - 26, y + 1, 24, 11, "删除", has, "layer:del");
+        }
+        if (shaded) {
+            this.layerListH = 0;
+            this.layerScrollRect[2] = 0;
+            return;
+        }
+
         int listY = y + 14;
-        int listH = h - 16 - buttons;
+        int listH = Math.max(12, h - 15);
         this.layerListY = listY;
         this.layerListH = listH;
-        int rowH = 15;
-        int total = this.scene.layers.size() * rowH;
+        int sbW = Ui.SCROLLBAR_THICKNESS;
+        int cardW = Math.min(92, Math.max(70, w - 10 - sbW));
+        int cardH = 14;
+        int cols = Math.max(1, (w - 8 - sbW) / (cardW + 3));
+        int rowCount = (this.scene.layers.size() + cols - 1) / cols;
+        int total = rowCount * (cardH + 2);
         this.maxLayerScroll = Math.max(0, total - listH);
-        if (this.layerScroll > this.maxLayerScroll) {
-            this.layerScroll = this.maxLayerScroll;
-        }
+        this.layerScrollState.setMax(this.maxLayerScroll);
+        this.layerScroll = this.layerScrollState.update();
+        int cardR = Math.min(cfg.cardRadius(), cfg.controlRadius(cardH));
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
-        int ry = listY - this.layerScroll;
         for (int i = 0; i < this.scene.layers.size(); i++) {
             Layer layer = this.scene.layers.get(i);
-            boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hovered = visible && isHover(x + 1, ry, w - 2, rowH - 1) && inLayerList();
-            boolean sel = i == this.selected;
-            if (visible) {
-                if (sel) {
-                    g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, 0x553F6E8E);
-                    g.fill(x + 1, ry, x + 3, ry + rowH - 1, Ui.ACCENT);
-                } else if (hovered) {
-                    g.fill(x + 1, ry, x + w - 1, ry + rowH - 1, 0x333F6E8E);
-                }
-                int box = 9;
-                int bx = x + 4;
-                int by = ry + 3;
-                g.fill(bx, by, bx + box, by + box, layer.enabled ? Ui.OK : 0xFF2A3142);
-                g.fill(bx + 1, by + 1, bx + box - 1, by + box - 1, layer.enabled ? 0xFF18301F : 0xFF1A1F2B);
-                if (layer.enabled) {
-                    g.fill(bx + 2, by + 2, bx + box - 2, by + box - 2, Ui.OK);
-                }
-                String label = (i + 1) + ". " + layer.preset.zh;
-                Ui.text(g, this.font, Ui.fit(this.font, label, w - box - 12), bx + box + 3, ry + 3, layer.enabled ? Ui.TEXT : 0xFF6A7286);
-                hot("layer:sel:" + i, x + 1, ry, w - 2, rowH - 1);
-                hot("layer:ena:" + i, bx, by, box, box);
+            int col = i % cols;
+            int row = i / cols;
+            int rx = x + 4 + col * (cardW + 3);
+            int ry = listY + row * (cardH + 2) - this.layerScroll;
+            boolean visible = ry + cardH > listY && ry < listY + listH;
+            if (!visible) {
+                continue;
             }
-            ry += rowH;
+            boolean hovered = isHover(rx, ry, cardW, cardH) && inLayerList();
+            boolean sel = i == this.selected;
+            float hovT = UiAnimator.hoverLevel("lcard:" + i, hovered);
+            int cardFill = sel ? cfg.rowSelectedFill() : Ui.lerpColor(cfg.panelBgElevated(), cfg.rowHoverFill(), hovT);
+            Ui.roundedFrame(g, rx, ry, cardW, cardH, cardR,
+                    cardFill, sel ? cfg.accent() : Ui.lerpColor(cfg.border(), cfg.borderHover(), hovT));
+            int box = 8;
+            int bx = rx + 3;
+            int by = ry + 3;
+            int br = cfg.microRadius(box);
+            RoundedRectRenderer.drawFrame(g, bx, by, box, box, br,
+                    layer.enabled ? 0xFF18301F : cfg.inputBg(false), layer.enabled ? cfg.ok() : cfg.border());
+            if (layer.enabled) {
+                RoundedRectRenderer.drawFill(g, bx + 2, by + 2, box - 4, box - 4, Math.max(0, br - 1), cfg.ok());
+            }
+            String label = (i + 1) + "." + layer.preset.zh;
+            Ui.text(g, this.font, Ui.fit(this.font, label, cardW - box - 8), bx + box + 3, ry + 3,
+                    layer.enabled ? cfg.text() : cfg.textDim());
+            hot("layer:sel:" + i, rx, ry, cardW, cardH);
+            hot("layer:ena:" + i, bx, by, box, box);
         }
         g.disableScissor();
-        drawScrollBar(g, x + w - 3, listY, 2, listH, this.layerScroll, this.maxLayerScroll, total);
-
-        // layer operation buttons
-        int by = y + h - buttons;
-        int bw = (w - 8) / 2;
-        boolean has = layerOrNull() != null;
-        button(g, x + 3, by + 2, bw, 9, "复制", has, "layer:dup");
-        button(g, x + 5 + bw, by + 2, bw, 9, "删除", has, "layer:del");
-        button(g, x + 3, by + 12, bw, 9, "上移", has, "layer:up");
-        button(g, x + 5 + bw, by + 12, bw, 9, "下移", has, "layer:down");
+        setRect(this.layerScrollRect, x + w - sbW - 2, listY, sbW, listH);
+        Ui.verticalScrollBar(g, "p:layer", this.layerScrollRect[0], this.layerScrollRect[1], this.layerScrollRect[2], this.layerScrollRect[3],
+                this.layerScroll, this.maxLayerScroll, total, this.mouseX, this.mouseY, this.scrollDrag == 2);
     }
 
     private void drawParamColumn(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        Ui.frame(g, x, y, w, h, Ui.PANEL_BG2, Ui.BORDER);
+        UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.INSPECTOR);
+        Ui.dockPanel(g, x, y, w, h, false);
         Layer layer = layerOrNull();
-        String title = layer == null ? "参数 · 未选择" : "参数 · 第 " + (this.selected + 1) + " 层 · " + layer.preset.zh;
-        Ui.text(g, this.font, Ui.fit(this.font, title, w - 8), x + 4, y + 3, Ui.ACCENT2);
+        String title = layer == null ? "参数 · 未选择" : "参数 · 层" + (this.selected + 1) + " · " + layer.preset.zh;
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, title, true, true, shaded);
+        if (shaded) {
+            this.paramAreaH = 0;
+            this.paramScrollRect[2] = 0;
+            return;
+        }
         int listY = y + 14;
-        int listH = h - 16;
+        int listH = Math.max(0, h - 15);
         this.paramAreaY = listY;
         this.paramAreaH = listH;
         if (layer == null) {
-            Ui.text(g, this.font, "点击左侧预设添加一层", x + 6, listY + 4, Ui.TEXT_DIM);
+            Ui.text(g, this.font, "点击左侧预设添加一层", x + 6, listY + 4, cfg.textDim());
             this.maxParamScroll = 0;
+            this.paramScrollRect[2] = 0;
             return;
         }
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         int innerX = x + 4;
-        int innerW = w - 10;
+        int innerW = Math.max(40, w - 10 - sbW);
         int lineH = 12;
         int labelW = Math.min(52, Math.max(34, innerW / 4));
+        updateSectionAnimations();
         int contentHeight = paramContentHeight();
         this.maxParamScroll = Math.max(0, contentHeight - listH);
-        if (this.paramScroll > this.maxParamScroll) {
-            this.paramScroll = this.maxParamScroll;
-        }
+        this.paramScrollState.setMax(this.maxParamScroll);
+        this.paramScroll = this.paramScrollState.update();
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.paramScroll;
 
-        // preset row
-        ry = section(g, innerX, ry, innerW, "基础");
-        rowText(g, innerX, ry, innerW, labelW, "预设", layer.preset.zh);
-        ry += lineH;
-        ry = cycleRow(g, innerX, ry, innerW, labelW, "粒子", layer.particle().zh + " / " + layer.particle().en, "ptype:prev", "ptype:next");
-        ry = cycleRow(g, innerX, ry, innerW, labelW, "颜色", layer.colorMode.zh, "cmode:prev", "cmode:next");
-        ry = colorRow(g, innerX, ry, innerW, labelW, layer);
-        ry = numRow(g, innerX, ry, innerW, labelW, "透明度", "ALPHA", 0.05, 2, layer.alpha);
+        ry = section(g, innerX, ry, innerW, "基础", "base", false);
+        float baseExp = secExpandT("base");
+        int baseVisH = Math.round((5 * 12) * baseExp);
+        if (baseVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + baseVisH);
+            if (clipBot > clipTop) {
+                boolean clip = baseExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("base");
+                int cy = ry;
+                rowText(g, innerX, cy, innerW, labelW, "预设", layer.preset.zh);
+                cy += lineH;
+                cy = cycleRow(g, innerX, cy, innerW, labelW, "粒子", layer.particle().zh + " / " + layer.particle().en, "ptype:prev", "ptype:next");
+                cy = cycleRow(g, innerX, cy, innerW, labelW, "颜色", layer.colorMode.zh, "cmode:prev", "cmode:next");
+                cy = colorRow(g, innerX, cy, innerW, labelW, layer);
+                numRow(g, innerX, cy, innerW, labelW, "透明度", "ALPHA", 0.05, 2, layer.alpha);
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += baseVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "几何");
-        ry = numRow(g, innerX, ry, innerW, labelW, "半径", "SCALE", 0.25, 2, layer.scale);
-        ry = numRow(g, innerX, ry, innerW, labelW, "数量", "COUNT", 20, 0, layer.count);
-        ry = numRow(g, innerX, ry, innerW, labelW, "粒子大小", "SIZE", 0.1, 2, layer.size);
-        ry = numRow(g, innerX, ry, innerW, labelW, "随机抖动", "JITTER", 0.01, 2, layer.jitter);
-        ry = numRow(g, innerX, ry, innerW, labelW, "厚度", "THICK", 0.05, 2, layer.thickness);
+        ry = section(g, innerX, ry, innerW, "几何", "geom", false);
+        float geomExp = secExpandT("geom");
+        int geomVisH = Math.round((5 * 12) * geomExp);
+        if (geomVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + geomVisH);
+            if (clipBot > clipTop) {
+                boolean clip = geomExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("geom");
+                int cy = ry;
+                cy = numRow(g, innerX, cy, innerW, labelW, "半径", "SCALE", 0.25, 2, layer.scale);
+                cy = numRow(g, innerX, cy, innerW, labelW, "数量", "COUNT", 20, 0, layer.count);
+                cy = numRow(g, innerX, cy, innerW, labelW, "粒子大小", "SIZE", 0.1, 2, layer.size);
+                cy = numRow(g, innerX, cy, innerW, labelW, "随机抖动", "JITTER", 0.01, 2, layer.jitter);
+                numRow(g, innerX, cy, innerW, labelW, "厚度", "THICK", 0.05, 2, layer.thickness);
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += geomVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "运动");
-        ry = cycleRow(g, innerX, ry, innerW, labelW, "运动", layer.motion.zh, "motion:prev", "motion:next");
-        ry = numRow(g, innerX, ry, innerW, labelW, "强度", "SPEED", 0.1, 2, layer.speed);
-        ry = numRow(g, innerX, ry, innerW, labelW, "运动量", "MAMT", 0.1, 2, layer.motionAmount);
+        ry = section(g, innerX, ry, innerW, "运动", "motion", false);
+        float motionExp = secExpandT("motion");
+        int motionVisH = Math.round((3 * 12) * motionExp);
+        if (motionVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + motionVisH);
+            if (clipBot > clipTop) {
+                boolean clip = motionExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("motion");
+                int cy = ry;
+                cy = cycleRow(g, innerX, cy, innerW, labelW, "运动", layer.motion.zh, "motion:prev", "motion:next");
+                cy = numRow(g, innerX, cy, innerW, labelW, "强度", "SPEED", 0.1, 2, layer.speed);
+                numRow(g, innerX, cy, innerW, labelW, "运动量", "MAMT", 0.1, 2, layer.motionAmount);
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += motionVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "时间与坐标");
-        ry = numRow(g, innerX, ry, innerW, labelW, "寿命", "LIFE", 20, 0, layer.life);
-        ry = numRow(g, innerX, ry, innerW, labelW, "延迟", "DELAY", 5, 0, layer.delay);
-        ry = numRow(g, innerX, ry, innerW, labelW, "绘制时长", "DRAW", 5, 0, layer.drawTicks);
-        ry = numRow(g, innerX, ry, innerW, labelW, "偏移 X", "X", 0.5, 2, layer.offX);
-        ry = numRow(g, innerX, ry, innerW, labelW, "偏移 Y", "Y", 0.5, 2, layer.offY);
-        ry = numRow(g, innerX, ry, innerW, labelW, "偏移 Z", "Z", 0.5, 2, layer.offZ);
+        ry = section(g, innerX, ry, innerW, "时间与坐标", "timepos", false);
+        float tpExp = secExpandT("timepos");
+        float offExp = secExpandT("timepos.offset");
+        int offVisH = Math.round((3 * 12) * offExp);
+        int tpFullH = 3 * 12 + 11 + offVisH;
+        int tpVisH = Math.round(tpFullH * tpExp);
+        if (tpVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + tpVisH);
+            if (clipBot > clipTop) {
+                boolean clip = tpExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("timepos");
+                int cy = ry;
+                cy = numRow(g, innerX, cy, innerW, labelW, "寿命", "LIFE", 20, 0, layer.life);
+                cy = numRow(g, innerX, cy, innerW, labelW, "延迟", "DELAY", 5, 0, layer.delay);
+                cy = numRow(g, innerX, cy, innerW, labelW, "绘制时长", "DRAW", 5, 0, layer.drawTicks);
+                cy = section(g, innerX, cy, innerW, "三维偏移", "timepos.offset", true);
+                if (offVisH > 0) {
+                    int subClipTop = Math.max(clipTop, cy);
+                    int subClipBot = Math.min(clipBot, cy + offVisH);
+                    if (subClipBot > subClipTop) {
+                        boolean subClip = offExp < 0.995f;
+                        if (subClip) g.enableScissor(x + 1, subClipTop, x + w - 1, subClipBot);
+                        boolean prevSub = this.suppressHot;
+                        this.suppressHot = prevSub || isSecCollapsed("timepos.offset");
+                        int subX = innerX + 5;
+                        int subW = Math.max(30, innerW - 5);
+                        int subLw = Math.max(28, labelW - 5);
+                        int sy = cy;
+                        sy = numRow(g, subX, sy, subW, subLw, "偏移 X", "X", 0.5, 2, layer.offX);
+                        sy = numRow(g, subX, sy, subW, subLw, "偏移 Y", "Y", 0.5, 2, layer.offY);
+                        numRow(g, subX, sy, subW, subLw, "偏移 Z", "Z", 0.5, 2, layer.offZ);
+                        this.suppressHot = prevSub;
+                        if (subClip) g.disableScissor();
+                    }
+                }
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += tpVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "状态");
-        boolean hovered = isHover(innerX, ry, innerW, 11) && inParamArea();
-        Ui.toggle(g, this.font, innerX, ry, innerW, 11, "启用本层", layer.enabled, hovered);
-        hot("tgl:enabled", innerX, ry, innerW, 11);
-        ry += 12;
+        ry = section(g, innerX, ry, innerW, "状态", "state", false);
+        float stateExp = secExpandT("state");
+        int stateVisH = Math.round(12 * stateExp);
+        if (stateVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + stateVisH);
+            if (clipBot > clipTop) {
+                boolean clip = stateExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean hovered = isHover(innerX, ry, innerW, 11) && inParamArea();
+                Ui.toggle(g, this.font, innerX, ry, innerW, 11, "启用本层", layer.enabled, hovered);
+                if (!isSecCollapsed("state")) {
+                    hot("tgl:enabled", innerX, ry, innerW, 11);
+                }
+                if (clip) g.disableScissor();
+            }
+            ry += stateVisH;
+        }
         g.disableScissor();
-        drawScrollBar(g, x + w - 3, listY, 2, listH, this.paramScroll, this.maxParamScroll, contentHeight);
+        setRect(this.paramScrollRect, x + w - sbW - 2, listY, sbW, listH);
+        Ui.verticalScrollBar(g, "p:param", this.paramScrollRect[0], this.paramScrollRect[1], this.paramScrollRect[2], this.paramScrollRect[3],
+                this.paramScroll, this.maxParamScroll, contentHeight, this.mouseX, this.mouseY, this.scrollDrag == 3);
+    }
+
+    private boolean isSecCollapsed(String key) {
+        return this.collapsedSections.contains(key);
+    }
+
+    private float secExpandT(String key) {
+        return this.secExpand.getOrDefault(key, isSecCollapsed(key) ? 0.0f : 1.0f);
+    }
+
+    private void updateSectionAnimations() {
+        String[] keys = {"base", "geom", "motion", "timepos", "timepos.offset", "state"};
+        for (String key : keys) {
+            float target = isSecCollapsed(key) ? 0.0f : 1.0f;
+            float val = UiAnimator.smooth("sec:p:" + key, target, 18.0f, target);
+            this.secExpand.put(key, val);
+        }
     }
 
     private int paramContentHeight() {
-        // 5 section headers (11px) + 19 rows (12px) + the enabled toggle row (12px).
-        return 5 * 11 + 19 * 12 + 12;
+        int h = 5 * 11;
+        h += Math.round((5 * 12) * secExpandT("base"));
+        h += Math.round((5 * 12) * secExpandT("geom"));
+        h += Math.round((3 * 12) * secExpandT("motion"));
+        int tpFull = 3 * 12 + 11 + Math.round((3 * 12) * secExpandT("timepos.offset"));
+        h += Math.round(tpFull * secExpandT("timepos"));
+        h += Math.round(12 * secExpandT("state"));
+        return h;
     }
 
-    private int section(GuiGraphicsExtractor g, int x, int y, int w, String title) {
-        if (y + 10 > this.paramAreaY - 20 && y < this.paramAreaY + this.paramAreaH + 20) {
-            g.fill(x, y + 5, x + w, y + 6, 0x334A5C80);
-            Ui.text(g, this.font, title, x, y, 0xFF7FA6C8);
+    private int section(GuiGraphicsExtractor g, int x, int y, int w, String title, String key, boolean subLevel) {
+        float exp = secExpandT(key);
+        int sx = subLevel ? x + 5 : x;
+        int sw = Math.max(12, subLevel ? w - 5 : w);
+        boolean hov = isHover(sx, y, sw, 10) && inParamArea() && !this.suppressHot;
+        if (y + 10 > this.paramAreaY && y < this.paramAreaY + this.paramAreaH) {
+            Ui.sectionHeader(g, this.font, x, y, w, 10, title, exp, hov, subLevel);
+            hot("sec:" + key, sx, y, sw, 10);
         }
         return y + 11;
     }
@@ -408,15 +806,15 @@ public class PanelScreen extends Screen {
         Ui.text(g, this.font, label, x, y + 1, Ui.TEXT_DIM);
         int bx = x + labelW;
         int bw = w - labelW;
-        int arrow = 10;
-        boolean hp = isHover(bx, y, arrow, 10) && inParamArea();
-        boolean hn = isHover(bx + bw - arrow, y, arrow, 10) && inParamArea();
-        Ui.button(g, this.font, bx, y, arrow, 10, "<", hp, true);
-        Ui.button(g, this.font, bx + bw - arrow, y, arrow, 10, ">", hn, true);
+        int arrow = 12;
+        boolean hp = isHover(bx, y, arrow, 11) && inParamArea();
+        boolean hn = isHover(bx + bw - arrow, y, arrow, 11) && inParamArea();
+        Ui.button(g, this.font, bx, y, arrow, 11, "<", hp, true);
+        Ui.button(g, this.font, bx + bw - arrow, y, arrow, 11, ">", hn, true);
         String fitted = Ui.fit(this.font, value, bw - arrow * 2 - 4);
         Ui.text(g, this.font, fitted, bx + arrow + 2, y + 1, 0xFFFFFFFF);
-        hot(prevId, bx, y, arrow, 10);
-        hot(nextId, bx + bw - arrow, y, arrow, 10);
+        hot(prevId, bx, y, arrow, 11);
+        hot(nextId, bx + bw - arrow, y, arrow, 11);
         return y + 12;
     }
 
@@ -450,18 +848,18 @@ public class PanelScreen extends Screen {
         Ui.text(g, this.font, label, x, y + 1, Ui.TEXT_DIM);
         int bx = x + labelW;
         int bw = w - labelW;
-        int btn = 10;
-        int vw = Math.min(92, Math.max(26, bw - btn * 2 - 4));
-        boolean hm = isHover(bx, y, btn, 10) && inParamArea();
-        boolean hp = isHover(bx + btn + vw + 2, y, btn, 10) && inParamArea();
-        Ui.button(g, this.font, bx, y, btn, 10, "-", hm, true);
-        Ui.button(g, this.font, bx + btn + vw + 2, y, btn, 10, "+", hp, true);
+        int btn = 12;
+        int vw = Math.min(90, Math.max(22, bw - btn * 2 - 4));
+        boolean hm = isHover(bx, y, btn, 11) && inParamArea();
+        boolean hp = isHover(bx + btn + vw + 2, y, btn, 11) && inParamArea();
+        Ui.button(g, this.font, bx, y, btn, 11, "-", hm, true);
+        Ui.button(g, this.font, bx + btn + vw + 2, y, btn, 11, "+", hp, true);
         boolean editing = field.equals(this.editKey);
         String text = editing ? this.editBuffer : formatField(field, value, decimals);
-        drawValueBox(g, bx + btn + 1, y, vw, 10, field, text, 0);
-        hot("f:" + field + ":-1", bx, y, btn, 10);
-        hot("f:" + field + ":1", bx + btn + vw + 2, y, btn, 10);
-        hot("e:" + field, bx + btn + 1, y, vw, 10);
+        drawValueBox(g, bx + btn + 1, y, vw, 11, field, text, 0);
+        hot("f:" + field + ":-1", bx, y, btn, 11);
+        hot("f:" + field + ":1", bx + btn + vw + 2, y, btn, 11);
+        hot("e:" + field, bx + btn + 1, y, vw, 11);
         return y + 12;
     }
 
@@ -473,45 +871,40 @@ public class PanelScreen extends Screen {
     }
 
     private void drawValueBox(GuiGraphicsExtractor g, int x, int y, int w, int h, String field, String text, int leftPad) {
+        UiThemeConfig cfg = Ui.theme();
         boolean editing = field.equals(this.editKey);
-        g.fill(x, y, x + w, y + h, editing ? 0xFF102030 : 0xFF1A1F2B);
-        g.fill(x, y, x + w, y + 1, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x, y + h - 1, x + w, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x, y, x + 1, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
-        g.fill(x + w - 1, y, x + w, y + h, editing ? Ui.ACCENT : 0xFF2E3648);
+        Ui.roundedFrame(g, x, y, w, h, cfg.controlRadius(h), cfg.inputBg(editing), editing ? cfg.accent() : cfg.border());
         String fitted = Ui.fit(this.font, text, w - 4 - leftPad);
         if (editing && this.editSelectAll && !fitted.isEmpty()) {
-            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + this.font.width(fitted), y + h - 1, 0x664F86B8);
+            g.fill(x + 2 + leftPad, y + 1, x + 2 + leftPad + Ui.textWidth(this.font, fitted), y + h - 1, cfg.rowSelectedFill());
         }
-        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - this.font.lineHeight) / 2, editing ? 0xFFFFFFFF : Ui.TEXT);
+        Ui.text(g, this.font, fitted, x + 2 + leftPad, y + (h - Ui.lineHeight(this.font)) / 2, editing ? 0xFFFFFFFF : cfg.text());
         if (editing && !this.editSelectAll) {
-            int caretX = x + 2 + leftPad + this.font.width(text.substring(0, Math.min(this.editCursor, text.length())));
-            g.fill(caretX, y + 2, caretX + 1, y + h - 2, Ui.ACCENT);
+            int caretX = x + 2 + leftPad + Ui.textWidth(this.font, text.substring(0, Math.min(this.editCursor, text.length())));
+            g.fill(caretX, y + 2, caretX + 1, y + h - 2, cfg.accent());
         }
     }
 
     private void drawFooter(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        int rowH = 15;
+        UiThemeConfig cfg = Ui.theme();
+        int rowH = 13;
         // origin row
         int oy = y;
-        Ui.text(g, this.font, "原点", x, oy + 3, Ui.TEXT_DIM);
-        int bx = x + 24;
-        int bw = 40;
+        Ui.text(g, this.font, "原点", x, oy + 2, cfg.textDim());
+        int bx = x + 22;
+        int bw = 36;
         for (OriginMode mode : OriginMode.values()) {
             boolean active = this.scene.originMode == mode;
-            boolean hov = isHover(bx, oy, bw, 13);
-            int fill = active ? Ui.BTN_ACTIVE : (hov ? Ui.BTN_HOVER : Ui.BTN);
-            Ui.frame(g, bx, oy, bw, 13, fill, active ? Ui.ACCENT : Ui.BORDER);
-            String label = mode.zh;
-            Ui.text(g, this.font, label, bx + (bw - this.font.width(label)) / 2, oy + 2, active ? 0xFFFFFFFF : Ui.TEXT_DIM);
-            hot("origin:" + mode.name(), bx, oy, bw, 13);
-            bx += bw + 3;
+            boolean hov = isHover(bx, oy, bw, 11);
+            Ui.button(g, this.font, bx, oy, bw, 11, mode.zh, hov, true, active);
+            hot("origin:" + mode.name(), bx, oy, bw, 11);
+            bx += bw + 2;
         }
         if (this.scene.originMode == OriginMode.MANUAL) {
-            bx += 6;
-            bx = manualField(g, bx, oy, "X", "M_X", this.scene.manualX, 34);
-            bx = manualField(g, bx, oy, "Y", "M_Y", this.scene.manualY, 34);
-            bx = manualField(g, bx, oy, "Z", "M_Z", this.scene.manualZ, 34);
+            bx += 4;
+            bx = manualField(g, bx, oy, "X", "M_X", this.scene.manualX, 32);
+            bx = manualField(g, bx, oy, "Y", "M_Y", this.scene.manualY, 32);
+            bx = manualField(g, bx, oy, "Z", "M_Z", this.scene.manualZ, 32);
         } else {
             String hint = switch (this.scene.originMode) {
                 case PLAYER -> "眼睛前方 2.6 格";
@@ -519,126 +912,293 @@ public class PanelScreen extends Screen {
                 case CROSSHAIR -> "取准星命中点";
                 default -> "";
             };
-            Ui.text(g, this.font, hint, bx + 4, oy + 3, Ui.TEXT_DIM);
+            Ui.text(g, this.font, hint, bx + 4, oy + 2, cfg.textDim());
         }
 
-        // action row
+        // action row (parallel workspace: fireworks tab lives in top bar, no subordinate link here)
         int ay = y + rowH;
         int abx = x;
-        abx = actionButton(g, abx, ay, 40, "生成", "act:spawn", Ui.OK);
-        abx = actionButton(g, abx, ay, 40, Runner.isLooping() ? "循环中" : "循环", "act:loop", Runner.isLooping() ? Ui.ACCENT : Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "停止", "act:stop", Ui.WARN);
-        abx = actionButton(g, abx, ay, 36, "清空", "act:clear", Ui.ERR);
-        abx = actionButton(g, abx, ay, 36, "保存", "act:save", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "读取", "act:load", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 46, "烟花秀", "act:fireworks", Ui.ACCENT2);
-        abx = actionButton(g, abx, ay, 36, "帮助", "act:help", Ui.TEXT);
-        abx = actionButton(g, abx, ay, 36, "关闭", "act:close", Ui.TEXT);
+        abx = actionButton(g, abx, ay, 36, "生成", "act:spawn", cfg.ok());
+        abx = actionButton(g, abx, ay, 38, Runner.isLooping() ? "循环中" : "循环", "act:loop", Runner.isLooping() ? cfg.accent() : cfg.text());
+        abx = actionButton(g, abx, ay, 32, "停止", "act:stop", cfg.warn());
+        abx = actionButton(g, abx, ay, 32, "清空", "act:clear", cfg.err());
+        abx = actionButton(g, abx, ay, 32, "保存", "act:save", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "读取", "act:load", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "帮助", "act:help", cfg.text());
+        abx = actionButton(g, abx, ay, 32, "关闭", "act:close", cfg.text());
 
-        Ui.text(g, this.font, "间隔", x + w - 66, ay + 3, Ui.TEXT_DIM);
-        int vx = x + w - 34;
-        int vw = 34;
+        Ui.text(g, this.font, "间隔", x + w - 58, ay + 2, cfg.textDim());
+        int vx = x + w - 32;
+        int vw = 32;
         boolean editing = "LOOP".equals(this.editKey);
-        drawValueBox(g, vx, ay, vw, 13, "LOOP", editing ? this.editBuffer : Integer.toString(this.scene.loopInterval), 0);
-        hot("e:LOOP", vx, ay, vw, 13);
+        drawValueBox(g, vx, ay, vw, 11, "LOOP", editing ? this.editBuffer : Integer.toString(this.scene.loopInterval), 0);
+        hot("e:LOOP", vx, ay, vw, 11);
     }
 
     private int manualField(GuiGraphicsExtractor g, int x, int y, String label, String field, double value, int w) {
-        Ui.text(g, this.font, label, x, y + 3, Ui.TEXT_DIM);
+        Ui.text(g, this.font, label, x, y + 2, Ui.theme().textDim());
         int vx = x + 9;
         boolean editing = field.equals(this.editKey);
-        drawValueBox(g, vx, y, w, 13, field, editing ? this.editBuffer : Ui.fmt(value, 1), 0);
-        hot("e:" + field, vx, y, w, 13);
+        drawValueBox(g, vx, y, w, 11, field, editing ? this.editBuffer : Ui.fmt(value, 1), 0);
+        hot("e:" + field, vx, y, w, 11);
         return vx + w + 4;
     }
 
     private int actionButton(GuiGraphicsExtractor g, int x, int y, int w, String label, String id, int color) {
-        boolean hov = isHover(x, y, w, 15);
-        Ui.frame(g, x, y, w, 15, hov ? Ui.BTN_HOVER : Ui.BTN, hov ? Ui.ACCENT : Ui.BORDER);
-        Ui.text(g, this.font, label, x + (w - this.font.width(label)) / 2, y + 3, color);
-        hot(id, x, y, w, 15);
-        return x + w + 4;
+        UiThemeConfig cfg = Ui.theme();
+        boolean hov = isHover(x, y, w, 12);
+        float hovT = UiAnimator.hoverLevel("act:" + id, hov);
+        float pulseT = UiAnimator.clickPulseAt(x, y, w, 12);
+        int fill = Ui.lerpColor(cfg.btnFill(false, true), cfg.btnFill(true, true), hovT);
+        if (pulseT > 0.01f) {
+            fill = Ui.lerpColor(fill, cfg.accent2(), pulseT * 0.35);
+        }
+        int border = Ui.lerpColor(cfg.border(), cfg.accent(), Math.max(hovT, pulseT));
+        Ui.roundedFrame(g, x, y, w, 12, cfg.buttonRadius(12), fill, border);
+        Ui.text(g, this.font, label, x + (w - Ui.textWidth(this.font, label)) / 2, y + 2, Ui.lerpColor(color, 0xFFFFFFFF, hovT * 0.35));
+        hot(id, x, y, w, 12);
+        return x + w + 3;
     }
 
-    private void drawScrollBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int scroll, int maxScroll, int total) {
-        if (maxScroll <= 0 || total <= 0) {
-            return;
+    private static void setRect(int[] dst, int x, int y, int w, int h) {
+        dst[0] = x;
+        dst[1] = y;
+        dst[2] = w;
+        dst[3] = h;
+    }
+
+    private static boolean inRect(int[] rect, double mx, double my) {
+        return rect[2] > 0 && rect[3] > 0 && mx >= rect[0] - 2 && mx < rect[0] + rect[2] + 2
+                && my >= rect[1] && my < rect[1] + rect[3];
+    }
+
+    private void beginScrollDrag(int target, int[] rect, double my, int scroll, int maxScroll, int total) {
+        this.scrollDrag = target;
+        int[] tb = Ui.scrollThumbBounds(rect[1], rect[3], scroll, maxScroll, total);
+        this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        applyScrollDrag(my);
+    }
+
+    private void applyScrollDrag(double my) {
+        switch (this.scrollDrag) {
+            case 1 -> {
+                this.presetScroll = dragScrollValue(this.presetScrollRect, my, this.presetScroll, this.maxPresetScroll, filteredPresets().size() * PRESET_ROW_H);
+                this.presetScrollState.jumpTo(this.presetScroll);
+            }
+            case 2 -> {
+                int cols = Math.max(1, (this.layerAreaW - 8 - Ui.SCROLLBAR_THICKNESS) / (Math.min(92, Math.max(70, this.layerAreaW - 10 - Ui.SCROLLBAR_THICKNESS)) + 3));
+                int total = ((this.scene.layers.size() + cols - 1) / cols) * 16;
+                this.layerScroll = dragScrollValue(this.layerScrollRect, my, this.layerScroll, this.maxLayerScroll, total);
+                this.layerScrollState.jumpTo(this.layerScroll);
+            }
+            case 3 -> {
+                this.paramScroll = dragScrollValue(this.paramScrollRect, my, this.paramScroll, this.maxParamScroll, paramContentHeight());
+                this.paramScrollState.jumpTo(this.paramScroll);
+            }
+            case 4 -> {
+                this.presetGalleryScroll = dragScrollValue(this.galleryScrollRect, my, this.presetGalleryScroll, this.presetGalleryMaxScroll, this.galleryTotalH);
+                this.galleryScrollState.jumpTo(this.presetGalleryScroll);
+            }
+            case 5 -> {
+                this.dialogScroll = dragScrollValue(this.loadScrollRect, my, this.dialogScroll, this.loadMaxScroll, this.loadTotalH);
+                this.loadScrollState.jumpTo(this.dialogScroll);
+            }
+            default -> {
+            }
         }
-        g.fill(x, y, x + w, y + h, 0x33000000);
-        int barH = Math.max(8, (int) ((long) h * h / total));
-        int barY = y + (int) ((long) (h - barH) * scroll / maxScroll);
-        g.fill(x, barY, x + w, barY + barH, Ui.BORDER_LIGHT);
+    }
+
+    private int dragScrollValue(int[] rect, double my, int scroll, int maxScroll, int total) {
+        if (maxScroll <= 0 || rect[3] <= 0) {
+            return 0;
+        }
+        int[] tb = Ui.scrollThumbBounds(rect[1], rect[3], scroll, maxScroll, total);
+        int travel = Math.max(1, rect[3] - tb[1]);
+        double frac = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - rect[1]) / travel));
+        return clamp((int) Math.round(frac * maxScroll), 0, maxScroll);
     }
 
     private void drawLoadDialog(GuiGraphicsExtractor g) {
-        int w = Math.min(220, this.width - 40);
-        int h = Math.min(180, this.height - 40);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(340, this.width - 24);
+        int h = Math.min(240, this.height - 24);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xF0181E2B, Ui.ACCENT);
-        Ui.text(g, this.font, "读取场景", x + 6, y + 5, Ui.ACCENT);
-        Ui.text(g, this.font, "配置目录: config/particlepanel/scenes", x + 6, y + 16, Ui.TEXT_DIM);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "读取场景", true);
+        Ui.text(g, this.font, "配置目录: config/particlepanel/scenes", x + 8, y + 19, cfg.textDim());
         if (this.sceneFiles.isEmpty()) {
-            Ui.text(g, this.font, "还没有保存过场景", x + 6, y + 32, Ui.WARN);
+            Ui.text(g, this.font, "还没有保存过场景", x + 8, y + 34, cfg.warn());
         }
-        int listY = y + 28;
+        int listY = y + 31;
         int listH = h - 62;
-        int rowH = 13;
+        int rowH = 14;
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         int total = this.sceneFiles.size() * rowH;
+        this.loadTotalH = total;
         int maxScroll = Math.max(0, total - listH);
-        if (this.dialogScroll > maxScroll) {
-            this.dialogScroll = maxScroll;
-        }
-        g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
+        this.loadMaxScroll = maxScroll;
+        this.loadScrollState.setMax(maxScroll);
+        this.dialogScroll = this.loadScrollState.update();
+        g.enableScissor(x + 2, listY, x + w - 2, listY + listH);
         int ry = listY - this.dialogScroll;
         for (int i = 0; i < this.sceneFiles.size(); i++) {
             String name = this.sceneFiles.get(i);
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hov = visible && isHover(x + 2, ry, w - 4, rowH - 1);
+            boolean hov = visible && isHover(x + 4, ry, w - 10 - sbW, rowH - 1);
             if (visible) {
                 if (hov) {
-                    g.fill(x + 2, ry, x + w - 2, ry + rowH - 1, 0x553F6E8E);
+                    Ui.roundedFill(g, x + 4, ry, w - 10 - sbW, rowH - 1, cfg.microRadius(rowH), cfg.rowHoverFill());
                 }
-                Ui.text(g, this.font, Ui.fit(this.font, name, w - 10), x + 6, ry + 2, hov ? 0xFFFFFFFF : Ui.TEXT);
-                hot("dlg:load:" + i, x + 2, ry, w - 4, rowH - 1);
+                Ui.text(g, this.font, Ui.fit(this.font, name, w - 18 - sbW), x + 8, ry + 3, hov ? 0xFFFFFFFF : cfg.text());
+                hot("dlg:load:" + i, x + 4, ry, w - 10 - sbW, rowH - 1);
             }
             ry += rowH;
         }
         g.disableScissor();
-        drawScrollBar(g, x + w - 3, listY, 2, listH, this.dialogScroll, maxScroll, total);
+        setRect(this.loadScrollRect, x + w - sbW - 4, listY, sbW, listH);
+        Ui.verticalScrollBar(g, "p:load", this.loadScrollRect[0], this.loadScrollRect[1], this.loadScrollRect[2], this.loadScrollRect[3],
+                this.dialogScroll, maxScroll, total, this.mouseX, this.mouseY, this.scrollDrag == 5);
         int by = y + h - 22;
-        Ui.button(g, this.font, x + w / 2 - 30, by, 60, 15, "关闭", isHover(x + w / 2 - 30, by, 60, 15), true);
-        hot("dlg:close", x + w / 2 - 30, by, 60, 15);
+        Ui.button(g, this.font, x + w / 2 - 34, by, 68, 15, "关闭", isHover(x + w / 2 - 34, by, 68, 15), true);
+        hot("dlg:close", x + w / 2 - 34, by, 68, 15);
     }
 
     private void drawHelp(GuiGraphicsExtractor g) {
-        int w = Math.min(360, this.width - 20);
-        int h = Math.min(230, this.height - 20);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(460, this.width - 20);
+        int h = Math.min(276, this.height - 20);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xF0181E2B, Ui.ACCENT);
-        Ui.text(g, this.font, "粒子面板 使用说明", x + 8, y + 6, Ui.ACCENT);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "粒子面板 使用说明", true);
         String[] lines = {
                 "1. 左侧「预设库」点击任意预设，即可把它加入组合层。",
-                "2. 中间「组合层」点击选中一层，勾选框控制启用。",
-                "3. 右侧调整该层的坐标偏移、半径、数量、颜色和运动。",
-                "4. 底部选择原点：面前 / 准星 / 自定义 / 脚下。",
+                "2. 「组合层」点击选中一层，勾选框控制启用；点标题栏三角可收纳折叠。",
+                "3. 右侧调整该层的坐标偏移、半径、数量、颜色和运动，分区标题可折叠。",
+                "4. 底部选择原点：面前 / 准星 / 自定义 / 脚下；视口底栏可调摄像机飞行速度。",
                 "5.「生成」立即释放一次；“循环”按间隔持续生成。",
                 "6.「保存 / 读取」把组合存到 config/particlepanel/scenes。",
-                "7. 「清空」移除本模组生成的所有粒子。",
+                "7. 「清空」移除本模组生成的所有粒子；顶栏「布局」支持 5 组预设。",
                 "",
                 "提示：粒子仅在本客户端显示，不会发给其他玩家。",
                 "面板打开时世界仍在运行，请注意周围安全。",
                 "粒子数量过大可能掉帧，建议单场景不超过 6000。",
-                "按 ESC 关闭面板、取消输入。"
+                "按 ESC 或 " + ParticlePanelClient.openKeyDisplay() + " 关闭面板。"
         };
-        int ly = y + 22;
+        int ly = y + 24;
         for (String line : lines) {
-            Ui.text(g, this.font, Ui.fit(this.font, line, w - 16), x + 8, ly, Ui.TEXT);
-            ly += 13;
+            Ui.text(g, this.font, Ui.fit(this.font, line, w - 18), x + 9, ly, cfg.text());
+            ly += 15;
         }
-        Ui.button(g, this.font, x + w / 2 - 30, y + h - 22, 60, 15, "知道了", isHover(x + w / 2 - 30, y + h - 22, 60, 15), true);
-        hot("dlg:close", x + w / 2 - 30, y + h - 22, 60, 15);
+        Ui.button(g, this.font, x + w / 2 - 36, y + h - 24, 72, 15, "知道了", isHover(x + w / 2 - 36, y + h - 24, 72, 15), true);
+        hot("dlg:close", x + w / 2 - 36, y + h - 24, 72, 15);
+    }
+
+    private void drawPresetGallery(GuiGraphicsExtractor g) {
+        UiThemeConfig cfg = Ui.theme();
+        float openT = UiAnimator.smooth("modal:pgal", 1.0f, 20.0f, 0.0f);
+        int[] b = this.galleryWindow.resolve(this.width, this.height);
+        this.galleryWindow.updateHover(this.mouseX, this.mouseY);
+        int x = b[0];
+        int y = b[1] + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
+        int w = b[2];
+        int h = b[3];
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.modalBg(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "粒子预设图库 · 拖拽标题栏移动 / 拖边缘缩放 · 按住预览图 3D 旋转", true, true, false);
+
+        int ty = y + 18;
+        int tx = x + 6;
+        int activeCatX = tx;
+        int activeCatW = 54;
+        for (int i = 0; i < PRESET_CAT_NAMES.length; i++) {
+            int tw = 54;
+            if (this.presetCategory == i) {
+                activeCatX = tx;
+                activeCatW = tw;
+            }
+            Ui.button(g, this.font, tx, ty, tw, 12, PRESET_CAT_NAMES[i],
+                    isHover(tx, ty, tw, 12), true, this.presetCategory == i);
+            hot("pgal:cat:" + i, tx, ty, tw, 12);
+            tx += tw + 4;
+        }
+        Ui.slidingIndicator(g, "ind:pgalCat", activeCatX + 4, Math.max(8, activeCatW - 8), ty + 11, 2, cfg.accent2());
+        Ui.button(g, this.font, x + w - 54, ty, 48, 12, "关闭", isHover(x + w - 54, ty, 48, 12), true);
+        hot("pgal:close", x + w - 54, ty, 48, 12);
+
+        List<PresetKind> list = filteredPresets();
+        int gridY = ty + 16;
+        int gridH = Math.max(24, h - (gridY - y) - 6);
+        this.presetGalleryY = gridY;
+        this.presetGalleryH = gridH;
+
+        int sbW = Ui.SCROLLBAR_THICKNESS;
+        int[] grid = ModalWindowFrame.galleryGrid(w, this.width, sbW);
+        int cols = grid[0];
+        int cardW = grid[1];
+        int imgW = grid[2];
+        int imgH = grid[3];
+        int cardH = grid[4];
+        int gap = grid[5];
+        int rows = (list.size() + cols - 1) / cols;
+        int totalH = rows * (cardH + gap);
+        this.galleryTotalH = totalH;
+        this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
+        this.galleryScrollState.setMax(this.presetGalleryMaxScroll);
+        if (this.galleryAnim.lastCols() > 0 && this.galleryAnim.lastCols() != cols && this.galleryScrollState.targetValue() > 0) {
+            float anchorItem = ((float) this.galleryScrollState.targetValue() / Math.max(1, this.galleryAnim.lastRowStep()))
+                    * this.galleryAnim.lastCols();
+            this.galleryScrollState.setTarget(Math.round((anchorItem / cols) * (cardH + gap)));
+        }
+        this.presetGalleryScroll = this.galleryScrollState.update();
+
+        int cardR = cfg.cardRadius();
+        InteractivePresetPreview.beginGalleryRender();
+        this.galleryAnim.beginFrame(cols, cardH + gap, UiAnimator.dt());
+        g.enableScissor(x + 4, gridY, x + w - 4 - sbW, gridY + gridH);
+        for (int i = 0; i < list.size(); i++) {
+            PresetKind kind = list.get(i);
+            int c = i % cols;
+            int r = i / cols;
+            int targetRelX = c * (cardW + gap);
+            int targetRelY = r * (cardH + gap);
+            this.galleryAnim.step(kind.id, targetRelX, targetRelY, cardW, cardH, this.galleryCardRect);
+            int cx = x + 6 + this.galleryCardRect[0];
+            int cy = gridY - this.presetGalleryScroll + this.galleryCardRect[1];
+            int cw = Math.max(48, this.galleryCardRect[2]);
+            int ch = Math.max(48, this.galleryCardRect[3]);
+            int cImgW = Math.max(32, cw - 8);
+            int cImgH = Math.max(28, ch - 38);
+            if (cy + ch <= gridY || cy >= gridY + gridH) {
+                continue;
+            }
+            boolean hov = isHover(cx, cy, cw, ch) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            float hovT = UiAnimator.hoverLevel("pgcard:" + kind.ordinal(), hov);
+            Ui.roundedFrame(g, cx, cy, cw, ch, cardR,
+                    Ui.lerpColor(cfg.panelBg(), cfg.panelBgElevated(), hovT),
+                    Ui.lerpColor(cfg.border(), cfg.accent(), hovT));
+            boolean imgHov = isHover(cx + 4, cy + 4, cImgW, cImgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
+            InteractivePresetPreview.drawParticle(g, this.font, kind, i, cx + 4, cy + 4, cImgW, cImgH, imgHov);
+            Ui.text(g, this.font, Ui.fit(this.font, kind.zh + " · " + kind.en, cw - 8), cx + 4, cy + cImgH + 6, cfg.text());
+            Ui.text(g, this.font, "R:" + Ui.fmt(kind.scale, 1) + " N:" + kind.count,
+                    cx + 4, cy + cImgH + 16, cfg.textDim());
+            int bw = (cw - 12) / 2;
+            int by = cy + ch - 14;
+            Ui.button(g, this.font, cx + 4, by, bw, 11, "预览", isHover(cx + 4, by, bw, 11), true);
+            Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+添加", isHover(cx + 8 + bw, by, bw, 11), true, true);
+            hot("pgal:spawn:" + kind.ordinal(), cx + 4, by, bw, 11);
+            hot("pgal:add:" + kind.ordinal(), cx + 8 + bw, by, bw, 11);
+        }
+        this.galleryAnim.endFrame();
+        g.disableScissor();
+        setRect(this.galleryScrollRect, x + w - sbW - 4, gridY, sbW, gridH);
+        Ui.verticalScrollBar(g, "p:pgal", this.galleryScrollRect[0], this.galleryScrollRect[1], this.galleryScrollRect[2], this.galleryScrollRect[3],
+                this.presetGalleryScroll, this.presetGalleryMaxScroll, totalH, this.mouseX, this.mouseY, this.scrollDrag == 4);
+        this.galleryWindow.renderEdgeHighlight(g);
+        this.galleryWindow.applyCursor(g);
     }
 
     // ------------------------------------------------------------------
@@ -647,11 +1207,126 @@ public class PanelScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mx = event.x();
+        double my = event.y();
+        if (event.button() == 0) {
+            UiAnimator.notifyClick((int) mx, (int) my);
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (this.themeDialog.isOpen()) {
+            if (this.themeDialog.mouseClicked(mx, my, event.button())) {
+                return true;
+            }
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("theme:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            return true;
+        }
+        if (this.layoutDialog.isOpen()) {
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("layout:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            if (!this.layoutDialog.isPointInside(mx, my)) {
+                this.layoutDialog.close();
+            }
+            return true;
+        }
+        if (this.presetGalleryOpen) {
+            if (event.button() == 0) {
+                boolean closeHit = false;
+                for (int i = this.hots.size() - 1; i >= 0; i--) {
+                    Hot hot = this.hots.get(i);
+                    if ("pgal:close".equals(hot.id) && mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                        closeHit = true;
+                        break;
+                    }
+                }
+                if (this.galleryWindow.mouseClicked(mx, my, event.button(), closeHit)) {
+                    return true;
+                }
+                if (inRect(this.galleryScrollRect, mx, my)) {
+                    beginScrollDrag(4, this.galleryScrollRect, my, this.presetGalleryScroll, this.presetGalleryMaxScroll, this.galleryTotalH);
+                    return true;
+                }
+            }
+            if (InteractivePresetPreview.mouseClicked(mx, my, event.button(), doubleClick)) {
+                return true;
+            }
+            if (event.button() != 0) {
+                return true;
+            }
+            for (int i = this.hots.size() - 1; i >= 0; i--) {
+                Hot hot = this.hots.get(i);
+                if (!hot.id.startsWith("pgal:")) {
+                    continue;
+                }
+                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                    action(hot.id);
+                    return true;
+                }
+            }
+            return true;
+        }
+        if (event.button() == 0) {
+            if (this.loadOpen && inRect(this.loadScrollRect, mx, my)) {
+                beginScrollDrag(5, this.loadScrollRect, my, this.dialogScroll, this.loadMaxScroll, this.loadTotalH);
+                return true;
+            }
+            if (!hasModalDialog()) {
+                if (inRect(this.presetScrollRect, mx, my)) {
+                    beginScrollDrag(1, this.presetScrollRect, my, this.presetScroll, this.maxPresetScroll, filteredPresets().size() * PRESET_ROW_H);
+                    return true;
+                }
+                if (inRect(this.layerScrollRect, mx, my)) {
+                    int cols = Math.max(1, (this.layerAreaW - 8 - Ui.SCROLLBAR_THICKNESS) / (Math.min(92, Math.max(70, this.layerAreaW - 10 - Ui.SCROLLBAR_THICKNESS)) + 3));
+                    int total = ((this.scene.layers.size() + cols - 1) / cols) * 16;
+                    beginScrollDrag(2, this.layerScrollRect, my, this.layerScroll, this.maxLayerScroll, total);
+                    return true;
+                }
+                if (inRect(this.paramScrollRect, mx, my)) {
+                    beginScrollDrag(3, this.paramScrollRect, my, this.paramScroll, this.maxParamScroll, paramContentHeight());
+                    return true;
+                }
+            }
+        }
+        if (!hasModalDialog() && event.button() == 0) {
+            boolean headerBtnHit = hitsHeaderAction(mx, my);
+            if (WorkspaceState.dockLayout().mouseClicked(mx, my, event.button(), headerBtnHit)) {
+                if (this.editKey != null) {
+                    commitEdit();
+                }
+                return true;
+            }
+        }
+        if (!hasModalDialog() && this.viewport.mouseClicked(client, event, this.width, this.height)) {
+            if (this.editKey != null) {
+                commitEdit();
+            }
+            return true;
+        }
         if (event.button() != 0) {
             return true;
         }
-        double mx = event.x();
-        double my = event.y();
         if (this.editKey != null) {
             commitEdit();
         }
@@ -670,26 +1345,91 @@ public class PanelScreen extends Screen {
         return true;
     }
 
+    private boolean hitsHeaderAction(double mx, double my) {
+        if (my < this.topBarH) {
+            return false;
+        }
+        for (int i = this.hots.size() - 1; i >= 0; i--) {
+            Hot h = this.hots.get(i);
+            if (h.y >= this.topBarH && h.h <= 12
+                    && (h.id.equals("pcat:gallery") || h.id.startsWith("layer:dup") || h.id.startsWith("layer:del")
+                    || h.id.startsWith("layer:up") || h.id.startsWith("layer:down"))) {
+                if (mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
-    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        int delta = (int) Math.round(scrollY * 12);
-        if (this.loadOpen) {
-            this.dialogScroll = Math.max(0, this.dialogScroll - delta);
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
-        if (this.helpOpen) {
+        if (this.scrollDrag > 0) {
+            applyScrollDrag(event.y());
+            return true;
+        }
+        if (this.presetGalleryOpen && this.galleryWindow.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
+        if (WorkspaceState.dockLayout().mouseDragged(event.x(), event.y(),
+                ViewportController.isCtrlDown(Minecraft.getInstance()))) {
+            return true;
+        }
+        if (this.presetGalleryOpen && InteractivePresetPreview.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
+        if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        this.themeDialog.mouseReleased();
+        this.scrollDrag = 0;
+        this.galleryWindow.mouseReleased();
+        WorkspaceState.dockLayout().mouseReleased(ViewportController.isCtrlDown(Minecraft.getInstance()));
+        InteractivePresetPreview.mouseReleased();
+        if (this.viewport.mouseReleased(event)) {
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (this.loadOpen) {
+            this.loadScrollState.wheel(scrollY, 30.0);
+            return true;
+        }
+        if (this.presetGalleryOpen) {
+            this.galleryScrollState.wheel(scrollY, 44.0);
+            return true;
+        }
+        if (this.themeDialog.isOpen()) {
+            this.themeDialog.mouseScrolled(x, y, scrollY);
+            return true;
+        }
+        if (this.layoutDialog.isOpen() || this.helpOpen) {
             return true;
         }
         if (this.mouseInPreset()) {
-            this.presetScroll = clamp(this.presetScroll - delta, 0, this.maxPresetScroll);
+            this.presetScrollState.wheel(scrollY, 32.0);
             return true;
         }
         if (this.mouseInLayerList()) {
-            this.layerScroll = clamp(this.layerScroll - delta, 0, this.maxLayerScroll);
+            this.layerScrollState.wheel(scrollY, 32.0);
             return true;
         }
         if (this.mouseInParam()) {
-            this.paramScroll = clamp(this.paramScroll - delta, 0, this.maxParamScroll);
+            this.paramScrollState.wheel(scrollY, 32.0);
+            return true;
+        }
+        if (this.viewport.mouseScrolled(x, y, scrollY)) {
             return true;
         }
         return true;
@@ -754,7 +1494,41 @@ public class PanelScreen extends Screen {
                 }
             }
         }
+        if (this.themeDialog.isEditingHex() && this.themeDialog.keyPressed(event)) {
+            return true;
+        }
+        if (!this.viewport.isInteracting() && !WorkspaceState.dockLayout().isInteracting()
+                && ParticlePanelClient.matchesOpenKey(event)) {
+            if (this.themeDialog.isOpen()) {
+                this.themeDialog.close();
+            }
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.close();
+            }
+            this.presetGalleryOpen = false;
+            InteractivePresetPreview.resetDrag();
+            this.loadOpen = false;
+            this.helpOpen = false;
+            ParticlePanelClient.markClosedByKey();
+            this.onClose();
+            return true;
+        }
+        if (this.themeDialog.keyPressed(event)) {
+            return true;
+        }
+        if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
+            return true;
+        }
         if (event.isEscape()) {
+            if (this.layoutDialog.isOpen()) {
+                this.layoutDialog.close();
+                return true;
+            }
+            if (this.presetGalleryOpen) {
+                this.presetGalleryOpen = false;
+                InteractivePresetPreview.resetDrag();
+                return true;
+            }
             if (this.loadOpen) {
                 this.loadOpen = false;
                 return true;
@@ -770,7 +1544,19 @@ public class PanelScreen extends Screen {
     }
 
     @Override
+    public boolean keyReleased(KeyEvent event) {
+        this.viewport.keyReleased(event);
+        return super.keyReleased(event);
+    }
+
+    @Override
     public boolean charTyped(CharacterEvent event) {
+        if (this.themeDialog.charTyped(event)) {
+            return true;
+        }
+        if (this.viewport.charTyped(event)) {
+            return true;
+        }
         if (this.editKey != null) {
             char c = (char) event.codepoint();
             if (isAllowedChar(c) && this.editBuffer.length() < 24) {
@@ -797,6 +1583,118 @@ public class PanelScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void action(String id) {
+        if (this.themeDialog.handleAction(id)) {
+            return;
+        }
+        if (this.layoutDialog.action(id)) {
+            return;
+        }
+        if (id.startsWith("sec:")) {
+            String key = id.substring(4);
+            if (!this.collapsedSections.remove(key)) {
+                this.collapsedSections.add(key);
+            }
+            return;
+        }
+        if (id.startsWith("pcat:")) {
+            String sub = id.substring(5);
+            if ("gallery".equals(sub)) {
+                this.presetGalleryOpen = !this.presetGalleryOpen;
+                this.galleryScrollState.reset();
+                this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
+                if (this.presetGalleryOpen) {
+                    UiAnimator.reset("modal:pgal");
+                }
+            } else if ("prev".equals(sub)) {
+                this.presetCategory = (this.presetCategory - 1 + PRESET_CAT_NAMES.length) % PRESET_CAT_NAMES.length;
+                this.presetScrollState.reset();
+                this.presetScroll = 0;
+            } else if ("next".equals(sub)) {
+                this.presetCategory = (this.presetCategory + 1) % PRESET_CAT_NAMES.length;
+                this.presetScrollState.reset();
+                this.presetScroll = 0;
+            } else if (sub.startsWith("preview:")) {
+                this.presetGalleryOpen = true;
+                this.galleryScrollState.reset();
+                this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
+            }
+            return;
+        }
+        if (id.startsWith("pgal:")) {
+            String sub = id.substring(5);
+            if ("close".equals(sub)) {
+                this.presetGalleryOpen = false;
+            } else if (sub.startsWith("cat:")) {
+                this.presetCategory = Math.max(0, Math.min(PRESET_CAT_NAMES.length - 1, parseInt(sub.substring(4), 0)));
+                this.galleryScrollState.reset();
+                this.presetGalleryScroll = 0;
+                this.galleryAnim.reset();
+            } else if (sub.startsWith("add:")) {
+                PresetKind kind = PresetKind.byIndex(parseInt(sub.substring(4), 0));
+                Layer layer = new Layer(kind);
+                this.scene.layers.add(layer);
+                this.selected = this.scene.layers.size() - 1;
+                this.paramScrollState.reset();
+                this.paramScroll = 0;
+                this.presetGalleryOpen = false;
+                status("已添加预设：" + kind.zh);
+            } else if (sub.startsWith("spawn:")) {
+                PresetKind kind = PresetKind.byIndex(parseInt(sub.substring(6), 0));
+                Minecraft client = Minecraft.getInstance();
+                if (client.level != null && client.player != null) {
+                    Scene previewScene = new Scene();
+                    previewScene.originMode = this.scene.originMode;
+                    previewScene.manualX = this.scene.manualX;
+                    previewScene.manualY = this.scene.manualY;
+                    previewScene.manualZ = this.scene.manualZ;
+                    previewScene.layers.add(new Layer(kind));
+                    Runner.clearAll();
+                    Runner.spawnOnce(previewScene, client);
+                    status("已预览预设：" + kind.zh);
+                } else {
+                    status("请先进入世界");
+                }
+            }
+            return;
+        }
+        if (id.startsWith("ws:")) {
+            Minecraft client = Minecraft.getInstance();
+            if (id.equals("ws:firework")) {
+                WorkspaceState.switchTo(client, WorkspaceState.Kind.FIREWORK);
+            }
+            return;
+        }
+        if (id.startsWith("vp:")) {
+            switch (id.substring(3)) {
+                case "theme" -> {
+                    if (this.themeDialog.isOpen()) {
+                        this.themeDialog.close();
+                    } else {
+                        this.layoutDialog.close();
+                        this.themeDialog.open();
+                    }
+                }
+                case "layout" -> {
+                    if (this.layoutDialog.isOpen()) {
+                        this.layoutDialog.close();
+                    } else {
+                        this.themeDialog.close();
+                        this.layoutDialog.open();
+                    }
+                }
+                case "origin" -> this.altOriginMode = !this.altOriginMode;
+                case "focus" -> EditorCamera.focusOn(new LayerViewportAdapter().focusTarget());
+                case "tab" -> this.viewport.togglePanelsHidden();
+                case "cl" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.LIBRARY);
+                case "cb" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.TIMELINE);
+                case "cr" -> WorkspaceState.dockLayout().toggleCollapsed(UiLayoutConfig.DockId.INSPECTOR);
+                default -> {
+                }
+            }
+            return;
+        }
         if (id.startsWith("dlg:")) {
             if (id.equals("dlg:close")) {
                 this.loadOpen = false;
@@ -807,8 +1705,11 @@ public class PanelScreen extends Screen {
                     Scene loaded = SceneStore.load(this.sceneFiles.get(index));
                     if (loaded != null) {
                         this.scene = loaded;
+                        WorkspaceState.setParticleScene(loaded);
                         this.selected = 0;
+                        this.paramScrollState.reset();
                         this.paramScroll = 0;
+                        this.layerScrollState.reset();
                         this.layerScroll = 0;
                         this.loadOpen = false;
                         if (Runner.isLooping()) {
@@ -827,12 +1728,14 @@ public class PanelScreen extends Screen {
             Layer layer = new Layer(kind);
             this.scene.layers.add(layer);
             this.selected = this.scene.layers.size() - 1;
+            this.paramScrollState.reset();
             this.paramScroll = 0;
             status("已添加预设：" + kind.zh);
             return;
         }
         if (id.startsWith("layer:sel:")) {
             this.selected = parseInt(id.substring(10), 0);
+            this.paramScrollState.reset();
             this.paramScroll = 0;
             return;
         }
@@ -1001,7 +1904,7 @@ public class PanelScreen extends Screen {
                 com.particlepanel.ui.TutorialState.markSeen();
                 net.minecraft.client.Minecraft.getInstance().setScreen(new com.particlepanel.ui.TutorialScreen());
             }
-            case "fireworks" -> client.setScreen(new FireworkScreen());
+            case "fireworks" -> WorkspaceState.switchTo(client, WorkspaceState.Kind.FIREWORK);
             case "close" -> this.onClose();
             default -> {
             }
@@ -1150,7 +2053,9 @@ public class PanelScreen extends Screen {
     // ------------------------------------------------------------------
 
     private void hot(String id, int x, int y, int w, int h) {
-        this.hots.add(new Hot(id, x, y, w, h));
+        if (!this.suppressHot) {
+            this.hots.add(new Hot(id, x, y, w, h));
+        }
     }
 
     private boolean isHover(int x, int y, int w, int h) {
@@ -1158,15 +2063,18 @@ public class PanelScreen extends Screen {
     }
 
     private boolean inList() {
-        return this.mouseY >= this.presetListY && this.mouseY < this.presetListY + this.presetListH;
+        return this.mouseX >= this.presetAreaX && this.mouseX < this.presetAreaX + this.presetAreaW
+                && this.mouseY >= this.presetListY && this.mouseY < this.presetListY + this.presetListH;
     }
 
     private boolean inLayerList() {
-        return this.mouseY >= this.layerListY && this.mouseY < this.layerListY + this.layerListH;
+        return this.mouseX >= this.layerAreaX && this.mouseX < this.layerAreaX + this.layerAreaW
+                && this.mouseY >= this.layerListY && this.mouseY < this.layerListY + this.layerListH;
     }
 
     private boolean inParamArea() {
-        return this.mouseY >= this.paramAreaY && this.mouseY < this.paramAreaY + this.paramAreaH;
+        return this.mouseX >= this.paramAreaX && this.mouseX < this.paramAreaX + this.paramAreaW
+                && this.mouseY >= this.paramAreaY && this.mouseY < this.paramAreaY + this.paramAreaH;
     }
 
     private boolean inParamView(int rowY) {
@@ -1174,15 +2082,15 @@ public class PanelScreen extends Screen {
     }
 
     private boolean mouseInPreset() {
-        return this.mouseY >= this.presetListY && this.mouseY < this.presetListY + this.presetListH;
+        return inList();
     }
 
     private boolean mouseInLayerList() {
-        return this.mouseY >= this.layerListY && this.mouseY < this.layerListY + this.layerListH;
+        return inLayerList();
     }
 
     private boolean mouseInParam() {
-        return this.mouseY >= this.paramAreaY && this.mouseY < this.paramAreaY + this.paramAreaH;
+        return inParamArea();
     }
 
     private Layer layerOrNull() {
@@ -1257,7 +2165,9 @@ public class PanelScreen extends Screen {
     }
 
     public void devScrollParam(int delta) {
-        this.paramScroll = clamp(this.paramScroll + delta, 0, this.maxParamScroll);
+        int next = clamp(this.paramScroll + delta, 0, this.maxParamScroll);
+        this.paramScrollState.jumpTo(next);
+        this.paramScroll = next;
     }
 
     public void devType(String field, String text) {
@@ -1282,6 +2192,184 @@ public class PanelScreen extends Screen {
         return "layers=" + this.scene.layers.size() + " sel=" + this.selected
                 + " scroll=" + this.paramScroll + "/" + this.maxParamScroll
                 + " presetHots=" + this.hots.stream().filter(h -> h.id.startsWith("preset:")).count();
+    }
+
+    public boolean devViewportGizmoDrag(double dx, double dy, double dz, boolean altOrigin, boolean ctrlSnap) {
+        LayerViewportAdapter adapter = new LayerViewportAdapter();
+        if (adapter.gizmoAnchor() == null) {
+            return false;
+        }
+        adapter.beginDrag(altOrigin);
+        adapter.applyDragDelta(dx, dy, dz, altOrigin, ctrlSnap);
+        adapter.endDrag();
+        return true;
+    }
+
+    private void drawHoverTooltip(GuiGraphicsExtractor g) {
+        for (int i = this.hots.size() - 1; i >= 0; i--) {
+            Hot hot = this.hots.get(i);
+            if (this.mouseX < hot.x || this.mouseX >= hot.x + hot.w || this.mouseY < hot.y || this.mouseY >= hot.y + hot.h) {
+                continue;
+            }
+            String title = null;
+            String badge = null;
+            switch (hot.id) {
+                case "vp:focus" -> { title = "聚焦选中目标"; badge = "F"; }
+                case "vp:tab" -> { title = "隐藏 / 显示全部面板"; badge = "Tab"; }
+                case "vp:origin" -> { title = "按住切换场景原点 / 选中层"; badge = "Alt"; }
+                case "act:close" -> { title = "关闭粒子面板"; badge = ParticlePanelClient.openKeyDisplay() + " / Esc"; }
+                case "vp:layout" -> { title = "工作区布局预设（拖拽跳过吸附）"; badge = "Ctrl"; }
+                case "vp:theme" -> title = "外观风格 / 弹窗透明度设置";
+                case "vp:cl" -> title = "显示 / 隐藏左侧面板";
+                case "vp:cb" -> title = "显示 / 隐藏下方时间线面板";
+                case "vp:cr" -> title = "显示 / 隐藏右侧参数面板";
+                default -> {
+                }
+            }
+            if (title != null) {
+                Ui.tooltip(g, this.font, this.width, this.height, this.mouseX, this.mouseY, title, badge);
+                return;
+            }
+        }
+    }
+
+    @Override
+    public void renderWorldGizmos(Minecraft client, Camera camera) {
+        if (client == null || client.level == null) {
+            return;
+        }
+        double[] base = Runner.resolveOrigin(client, this.scene);
+        boolean alt = ViewportController.isAltDown(client) || this.altOriginMode;
+        Layer activeLayer = layerOrNull();
+        boolean showOriginTag = alt || activeLayer == null
+                || Math.abs(activeLayer.offX) > 0.25 || Math.abs(activeLayer.offY) > 0.25 || Math.abs(activeLayer.offZ) > 0.25;
+        GizmoRenderer.drawMarker(camera, new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2,
+                showOriginTag ? "场景原点" : null, true);
+
+        for (int i = 0; i < this.scene.layers.size(); i++) {
+            Layer layer = this.scene.layers.get(i);
+            if (!layer.enabled) {
+                continue;
+            }
+            boolean sel = i == this.selected;
+            Vec3 center = new Vec3(base[0] + layer.offX, base[1] + layer.offY, base[2] + layer.offZ);
+            GizmoRenderer.drawMarker(camera, center, sel ? 0.24 : 0.14,
+                    sel ? 0xFFDCE5F2 : 0x887B92AD, sel ? 0x665B7FA6 : 0x265B7FA6,
+                    sel ? ("层" + (i + 1) + ":" + layer.preset.zh) : null, true);
+            GizmoRenderer.drawCircleXZ(center, layer.scale, sel ? 0x99C8A86C : 0x447B92AD, sel ? 1.4f : 1.0f);
+        }
+
+        Vec3 anchor;
+        String tag;
+        if (alt || layerOrNull() == null) {
+            anchor = new Vec3(base[0], base[1], base[2]);
+            tag = "场景原点";
+        } else {
+            Layer l = layerOrNull();
+            anchor = new Vec3(base[0] + l.offX, base[1] + l.offY, base[2] + l.offZ);
+            tag = "第" + (this.selected + 1) + "层";
+        }
+        GizmoRenderer.drawTranslateGizmo(camera, anchor, GizmoMath.gizmoScale(camera, anchor),
+                this.viewport.hoveredHandle(), this.viewport.activeHandle(), tag);
+    }
+
+    private final class LayerViewportAdapter implements ViewportController.TargetAdapter {
+        @Override
+        public Vec3 gizmoAnchor() {
+            Minecraft client = Minecraft.getInstance();
+            double[] base = Runner.resolveOrigin(client, scene);
+            boolean alt = ViewportController.isAltDown(client) || altOriginMode;
+            Layer layer = layerOrNull();
+            if (alt || layer == null) {
+                return new Vec3(base[0], base[1], base[2]);
+            }
+            return new Vec3(base[0] + layer.offX, base[1] + layer.offY, base[2] + layer.offZ);
+        }
+
+        @Override
+        public void beginDrag(boolean altHeld) {
+            Minecraft client = Minecraft.getInstance();
+            snapDragOrigin = altHeld || altOriginMode || layerOrNull() == null;
+            if (snapDragOrigin) {
+                snapOrigMode = scene.originMode;
+                double[] base = Runner.resolveOrigin(client, scene);
+                snapOrigX = scene.originMode == OriginMode.MANUAL ? scene.manualX : base[0];
+                snapOrigY = scene.originMode == OriginMode.MANUAL ? scene.manualY : base[1];
+                snapOrigZ = scene.originMode == OriginMode.MANUAL ? scene.manualZ : base[2];
+                snapLayer = null;
+            } else {
+                snapLayer = layerOrNull();
+                snapOrigX = snapLayer.offX;
+                snapOrigY = snapLayer.offY;
+                snapOrigZ = snapLayer.offZ;
+            }
+        }
+
+        @Override
+        public void applyDragDelta(double dx, double dy, double dz, boolean altHeld, boolean snap) {
+            if (snapDragOrigin) {
+                scene.originMode = OriginMode.MANUAL;
+                scene.manualX = clamp(snap ? GizmoMath.snap(snapOrigX + dx, 0.5) : snapOrigX + dx, -30000, 30000);
+                scene.manualY = clamp(snap ? GizmoMath.snap(snapOrigY + dy, 0.5) : snapOrigY + dy, -2048, 2048);
+                scene.manualZ = clamp(snap ? GizmoMath.snap(snapOrigZ + dz, 0.5) : snapOrigZ + dz, -30000, 30000);
+            } else if (snapLayer != null) {
+                snapLayer.offX = snap ? GizmoMath.snap(snapOrigX + dx, 0.5) : snapOrigX + dx;
+                snapLayer.offY = snap ? GizmoMath.snap(snapOrigY + dy, 0.5) : snapOrigY + dy;
+                snapLayer.offZ = snap ? GizmoMath.snap(snapOrigZ + dz, 0.5) : snapOrigZ + dz;
+            }
+        }
+
+        @Override
+        public void cancelDrag() {
+            if (snapDragOrigin) {
+                scene.originMode = snapOrigMode;
+                scene.manualX = snapOrigX;
+                scene.manualY = snapOrigY;
+                scene.manualZ = snapOrigZ;
+            } else if (snapLayer != null) {
+                snapLayer.offX = snapOrigX;
+                snapLayer.offY = snapOrigY;
+                snapLayer.offZ = snapOrigZ;
+            }
+            snapLayer = null;
+        }
+
+        @Override
+        public void endDrag() {
+            snapLayer = null;
+        }
+
+        @Override
+        public boolean pickWorldObject(Camera camera, double mx, double my, int guiW, int guiH) {
+            Minecraft client = Minecraft.getInstance();
+            double[] base = Runner.resolveOrigin(client, scene);
+            double bestDist = 16.0;
+            int bestIdx = -1;
+            for (int i = 0; i < scene.layers.size(); i++) {
+                Layer l = scene.layers.get(i);
+                if (!l.enabled) {
+                    continue;
+                }
+                double[] pt = GizmoMath.project(camera, new Vec3(base[0] + l.offX, base[1] + l.offY, base[2] + l.offZ), guiW, guiH);
+                if (pt != null) {
+                    double d = Math.hypot(mx - pt[0], my - pt[1]);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        bestIdx = i;
+                    }
+                }
+            }
+            if (bestIdx >= 0) {
+                selected = bestIdx;
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public Vec3 focusTarget() {
+            return gizmoAnchor();
+        }
     }
 
     private record Hot(String id, int x, int y, int w, int h) {

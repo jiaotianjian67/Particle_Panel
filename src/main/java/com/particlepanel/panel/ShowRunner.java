@@ -2,11 +2,15 @@
 // Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.panel;
 
+import com.particlepanel.viewport.GizmoMath;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.HitResult;
@@ -28,6 +32,9 @@ public final class ShowRunner {
     private static boolean stashed;
     private static boolean[] fired;
     private static final List<Pending> PENDING = new ArrayList<>();
+    private static final Map<Long, Double> GROUND_CACHE = new HashMap<>();
+    private static ClientLevel lastGroundLevel;
+    private static long lastGroundCacheResetMs;
 
     private ShowRunner() {
     }
@@ -112,10 +119,10 @@ public final class ShowRunner {
                 for (int sub = 1; sub <= 5; sub++) {
                     double t = t0 + (t1 - t0) * sub / 5.0;
                     double eased = t * t * t;
-                    double y = rocket.fromY + (rocket.to[1] - rocket.fromY) * eased;
-                    Runner.spawnTrailPuff(client, rocket.to[0], y, rocket.to[2], sub == 5);
+                    double[] p = GizmoMath.evalParabola(rocket.from, rocket.to, eased);
+                    Runner.spawnTrailPuff(client, p[0], p[1], p[2], sub == 5);
                     if (sub == 5 && age >= rocket.end - 2) {
-                        Runner.spawnTrailHead(client, rocket.to[0], y, rocket.to[2], rocket.color);
+                        Runner.spawnTrailHead(client, p[0], p[1], p[2], rocket.color);
                     }
                 }
             }
@@ -175,10 +182,13 @@ public final class ShowRunner {
         boolean launch = shot.launch && show != null && show.launchTrails;
         boolean sound = shot.sound && (show == null || show.sounds);
         if (launch) {
-            ROCKETS.add(new Rocket(age, age + TRAIL_TICKS, groundBelow(client, pos), pos,
+            double[] launchPos = shot.customLaunch
+                    ? new double[]{origin[0] + shot.launchX, origin[1] + shot.launchY, origin[2] + shot.launchZ}
+                    : new double[]{pos[0], groundBelow(client, pos), pos[2]};
+            ROCKETS.add(new Rocket(age, age + TRAIL_TICKS, launchPos, pos,
                     ColorUtil.vivid(preset.color1, 0.3)));
             if (sound) {
-                playLaunch(client, pos);
+                playLaunch(client, launchPos);
             }
             PENDING.add(new Pending(age + TRAIL_TICKS, scene, pos, sound));
         } else {
@@ -187,6 +197,20 @@ public final class ShowRunner {
                 playBlast(client, pos);
             }
         }
+    }
+
+    /** Exact burst position (without random spread), used for 3D gizmos and previews. */
+    public static double[] shotBurstPosition(double[] base, Shot shot) {
+        return new double[]{base[0] + shot.offX, base[1] + shot.offY, base[2] + shot.offZ};
+    }
+
+    /** Exact launch position (custom if enabled, otherwise ground directly below burst). */
+    public static double[] shotLaunchPosition(Minecraft client, double[] base, Shot shot) {
+        if (shot.customLaunch) {
+            return new double[]{base[0] + shot.launchX, base[1] + shot.launchY, base[2] + shot.launchZ};
+        }
+        double[] burst = shotBurstPosition(base, shot);
+        return new double[]{burst[0], groundBelow(client, burst), burst[2]};
     }
 
     /** Shot position with its per-shot random spread applied. */
@@ -241,9 +265,23 @@ public final class ShowRunner {
     }
 
     /** Finds the ground under the burst point so the rocket really launches from the surface. */
-    private static double groundBelow(Minecraft client, double[] pos) {
+    public static double groundBelow(Minecraft client, double[] pos) {
         if (client == null || client.level == null) {
             return pos[1] - 25.0;
+        }
+        long now = System.currentTimeMillis();
+        if (client.level != lastGroundLevel || GROUND_CACHE.size() > 256 || now - lastGroundCacheResetMs > 2000L) {
+            GROUND_CACHE.clear();
+            lastGroundLevel = client.level;
+            lastGroundCacheResetMs = now;
+        }
+        long kx = (long) Math.floor(pos[0] * 2.0);
+        long ky = (long) Math.floor(pos[1]);
+        long kz = (long) Math.floor(pos[2] * 2.0);
+        long key = (kx * 73856093L) ^ (ky * 19349663L) ^ (kz * 83492791L);
+        Double cached = GROUND_CACHE.get(key);
+        if (cached != null) {
+            return cached;
         }
         Vec3 from = new Vec3(pos[0], pos[1], pos[2]);
         Vec3 to = from.add(0.0, -80.0, 0.0);
@@ -253,10 +291,9 @@ public final class ShowRunner {
                 net.minecraft.world.level.ClipContext.Fluid.NONE,
                 client.player);
         net.minecraft.world.phys.BlockHitResult hit = client.level.clip(context);
-        if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
-            return hit.getLocation().y;
-        }
-        return pos[1] - 25.0;
+        double result = (hit != null && hit.getType() == HitResult.Type.BLOCK) ? hit.getLocation().y : pos[1] - 25.0;
+        GROUND_CACHE.put(key, result);
+        return result;
     }
 
     private static void playBlast(Minecraft client, double[] pos) {
@@ -278,6 +315,6 @@ public final class ShowRunner {
     private record Pending(int due, Scene scene, double[] origin, boolean sound) {
     }
 
-    private record Rocket(int start, int end, double fromY, double[] to, int color) {
+    private record Rocket(int start, int end, double[] from, double[] to, int color) {
     }
 }
