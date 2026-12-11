@@ -163,6 +163,11 @@ public final class ParticlePanelClient implements ClientModInitializer {
         return openKey != null && event != null && openKey.matches(event);
     }
 
+    /** Returns the human-readable display string for the user's configured open keybinding. */
+    public static String openKeyDisplay() {
+        return openKey == null ? "P" : openKey.getTranslatedKeyMessage().getString();
+    }
+
     /** Suppresses immediate re-open when the user toggles the editor closed via the open key. */
     public static void markClosedByKey() {
         reopenCooldownTicks = 4;

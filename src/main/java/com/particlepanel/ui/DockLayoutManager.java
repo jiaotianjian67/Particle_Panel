@@ -18,16 +18,17 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  */
 public final class DockLayoutManager {
     public static final int HEADER_H = 12;
+    public static final int SHADED_H = HEADER_H + 2;
     private static final int MIN_W = 104;
     private static final int MIN_H = 54;
-    private static final int MIN_STRIP_H = 34;
-    private static final int SNAP_DIST = 8;
+    private static final int MIN_STRIP_H = 54;
+    private static final int SNAP_DIST = 6;
     private static final int DRAG_THRESHOLD = 3;
 
-    private static final int EDGE_W = 1;
-    private static final int EDGE_E = 2;
-    private static final int EDGE_N = 4;
-    private static final int EDGE_S = 8;
+    private static final int EDGE_W = Ui.EDGE_W;
+    private static final int EDGE_E = Ui.EDGE_E;
+    private static final int EDGE_N = Ui.EDGE_N;
+    private static final int EDGE_S = Ui.EDGE_S;
 
     private int screenW = 854;
     private int screenH = 480;
@@ -43,6 +44,7 @@ public final class DockLayoutManager {
 
     private final Map<UiLayoutConfig.DockId, int[]> targetRects = new EnumMap<>(UiLayoutConfig.DockId.class);
     private final Map<UiLayoutConfig.DockId, int[]> animRects = new EnumMap<>(UiLayoutConfig.DockId.class);
+    private final Map<UiLayoutConfig.DockId, float[]> animFloatRects = new EnumMap<>(UiLayoutConfig.DockId.class);
 
     // Drag / Resize state
     private UiLayoutConfig.DockId pendingDragDock;
@@ -77,6 +79,7 @@ public final class DockLayoutManager {
         for (UiLayoutConfig.DockId id : UiLayoutConfig.DockId.values()) {
             this.targetRects.put(id, new int[]{0, 0, 0, 0});
             this.animRects.put(id, new int[]{0, 0, 0, 0});
+            this.animFloatRects.put(id, new float[]{0, 0, 0, 0});
         }
     }
 
@@ -100,6 +103,18 @@ public final class DockLayoutManager {
         cfg.save();
     }
 
+    public boolean isShaded(UiLayoutConfig.DockId id) {
+        return UiLayoutConfig.get().activePlacement(id).shaded;
+    }
+
+    public void toggleShaded(UiLayoutConfig.DockId id) {
+        UiLayoutConfig cfg = UiLayoutConfig.get();
+        UiLayoutConfig.PanelPlacement p = cfg.activePlacement(id);
+        p.shaded = !p.shaded;
+        cfg.markModified();
+        cfg.save();
+    }
+
     /** Updates resolved target and smoothly interpolated panel rectangles for the current frame. */
     public void resolve(int screenW, int screenH, int topBarH, int footerH, int tileGap, boolean hidden) {
         this.screenW = Math.max(240, screenW);
@@ -109,10 +124,11 @@ public final class DockLayoutManager {
         this.tileGap = Math.max(0, tileGap);
         this.hidden = hidden;
         int gap = Math.max(2, this.tileGap);
-        this.workX = this.tileGap;
-        this.workY = this.topBarH + this.tileGap;
-        this.workW = Math.max(120, this.screenW - this.tileGap * 2);
-        this.workH = Math.max(80, this.screenH - this.topBarH - this.footerH - this.tileGap * 2);
+        int pad = Math.max(0, gap == 2 ? 0 : gap);
+        this.workX = Math.max(2, pad);
+        this.workY = this.topBarH + Math.max(2, pad);
+        this.workW = Math.max(120, this.screenW - this.workX * 2);
+        this.workH = Math.max(80, this.screenH - this.workY - this.footerH - Math.max(2, pad));
         this.scaleFactor = UiThemeConfig.get().scaleFactor();
 
         Map<UiLayoutConfig.DockId, int[]> resolved = computeRects(
@@ -126,21 +142,15 @@ public final class DockLayoutManager {
             }
             this.targetRects.put(id, target);
             int[] cur = this.animRects.get(id);
+            float[] flt = this.animFloatRects.get(id);
             if (id == this.activeDragDock) {
-                cur[0] = this.dragX;
-                cur[1] = this.dragY;
-                cur[2] = this.dragW;
-                cur[3] = this.dragH;
-                continue;
-            }
-            if (id == this.activeResizeDock) {
-                cur[0] = target[0];
-                cur[1] = target[1];
-                cur[2] = target[2];
-                cur[3] = target[3];
-                continue;
+                target = new int[]{this.dragX, this.dragY, this.dragW, this.dragH};
             }
             if (target[2] <= 0 || target[3] <= 0) {
+                flt[0] = target[0];
+                flt[1] = target[1];
+                flt[2] = 0;
+                flt[3] = 0;
                 cur[0] = target[0];
                 cur[1] = target[1];
                 cur[2] = 0;
@@ -150,11 +160,17 @@ public final class DockLayoutManager {
                 UiAnimator.reset("dock:" + id.name() + ":w");
                 UiAnimator.reset("dock:" + id.name() + ":h");
             } else {
+                // Smooth monotonic exponential lag without spring-back bounce or 1px slow-resize jitter
+                float speed = (id == this.activeResizeDock) ? 16.0f : (id == this.activeDragDock ? 26.0f : 20.0f);
                 String k = "dock:" + id.name();
-                cur[0] = Math.round(UiAnimator.smooth(k + ":x", target[0], 20.0f, target[0]));
-                cur[1] = Math.round(UiAnimator.smooth(k + ":y", target[1], 20.0f, target[1]));
-                cur[2] = Math.round(UiAnimator.smooth(k + ":w", target[2], 20.0f, target[2]));
-                cur[3] = Math.round(UiAnimator.smooth(k + ":h", target[3], 20.0f, target[3]));
+                flt[0] = UiAnimator.smooth(k + ":x", target[0], speed, target[0]);
+                flt[1] = UiAnimator.smooth(k + ":y", target[1], speed, target[1]);
+                flt[2] = UiAnimator.smooth(k + ":w", target[2], speed, target[2]);
+                flt[3] = UiAnimator.smooth(k + ":h", target[3], speed, target[3]);
+                cur[0] = Math.round(flt[0]);
+                cur[1] = Math.round(flt[1]);
+                cur[2] = Math.round(flt[2]);
+                cur[3] = Math.round(flt[3]);
             }
         }
     }
@@ -210,24 +226,34 @@ public final class DockLayoutManager {
         int maxDockH = Math.max(MIN_STRIP_H, workH - 64);
         int topH = 0;
         if (!topList.isEmpty()) {
+            boolean allShaded = true;
             double frac = 0;
             for (UiLayoutConfig.DockId id : topList) {
-                frac = Math.max(frac, snap.get(id).heightFrac);
+                UiLayoutConfig.PanelPlacement tp = snap.get(id);
+                if (!tp.shaded) {
+                    allShaded = false;
+                    frac = Math.max(frac, tp.heightFrac);
+                }
             }
-            topH = clamp((int) Math.round(frac * workH), MIN_STRIP_H, maxDockH);
-            layoutHorizontalStrip(topList, workX, workY, workW, topH, sep, out);
+            topH = allShaded ? SHADED_H : clamp((int) Math.round(frac * workH), MIN_STRIP_H, maxDockH);
+            layoutHorizontalStrip(topList, snap, workX, workY, workW, topH, sep, false, out);
         }
 
         int botH = 0;
         if (!botList.isEmpty()) {
+            boolean allShaded = true;
             double frac = 0;
             for (UiLayoutConfig.DockId id : botList) {
-                frac = Math.max(frac, snap.get(id).heightFrac);
+                UiLayoutConfig.PanelPlacement bp = snap.get(id);
+                if (!bp.shaded) {
+                    allShaded = false;
+                    frac = Math.max(frac, bp.heightFrac);
+                }
             }
             int availBotMax = Math.max(MIN_STRIP_H, workH - (topH > 0 ? topH + sep : 0) - 48);
-            botH = clamp((int) Math.round(frac * workH), MIN_STRIP_H, availBotMax);
+            botH = allShaded ? SHADED_H : clamp((int) Math.round(frac * workH), MIN_STRIP_H, availBotMax);
             int botY = workY + workH - botH;
-            layoutHorizontalStrip(botList, workX, botY, workW, botH, sep, out);
+            layoutHorizontalStrip(botList, snap, workX, botY, workW, botH, sep, true, out);
         }
 
         int sideY = workY + (topH > 0 ? topH + sep : 0);
@@ -257,7 +283,7 @@ public final class DockLayoutManager {
         for (UiLayoutConfig.DockId id : floatList) {
             UiLayoutConfig.PanelPlacement p = snap.get(id);
             int fw = clamp((int) Math.round(p.widthFrac * workW), MIN_W, Math.max(MIN_W, workW - 8));
-            int fh = clamp((int) Math.round(p.heightFrac * workH), MIN_H, Math.max(MIN_H, workH - 8));
+            int fh = p.shaded ? SHADED_H : clamp((int) Math.round(p.heightFrac * workH), MIN_H, Math.max(MIN_H, workH - 8));
             double axPx = workX + p.anchor.ax * workW;
             double ayPx = workY + p.anchor.ay * workH;
             int fx = (int) Math.round(axPx + p.relOffsetX * workW - p.anchor.ax * fw);
@@ -269,14 +295,18 @@ public final class DockLayoutManager {
         return out;
     }
 
-    private static void layoutHorizontalStrip(List<UiLayoutConfig.DockId> list, int x, int y, int w, int h,
-            int sep, Map<UiLayoutConfig.DockId, int[]> out) {
+    private static void layoutHorizontalStrip(List<UiLayoutConfig.DockId> list, UiLayoutConfig.LayoutSnapshot snap,
+            int x, int y, int w, int h, int sep, boolean alignBottom, Map<UiLayoutConfig.DockId, int[]> out) {
         int n = list.size();
         int avail = Math.max(MIN_W, w - sep * (n - 1));
         int cx = x;
         for (int i = 0; i < n; i++) {
+            UiLayoutConfig.DockId id = list.get(i);
             int cw = (i == n - 1) ? (x + w - cx) : (avail / n);
-            out.put(list.get(i), new int[]{cx, y, Math.max(MIN_W, cw), h});
+            boolean shaded = snap.get(id).shaded;
+            int ch = shaded ? Math.min(h, SHADED_H) : h;
+            int cy = (shaded && alignBottom) ? (y + h - ch) : y;
+            out.put(id, new int[]{cx, cy, Math.max(MIN_W, cw), ch});
             cx += cw + sep;
         }
     }
@@ -284,21 +314,39 @@ public final class DockLayoutManager {
     private static void layoutVerticalStrip(List<UiLayoutConfig.DockId> list, UiLayoutConfig.LayoutSnapshot snap,
             int x, int y, int w, int h, int sep, Map<UiLayoutConfig.DockId, int[]> out) {
         int n = list.size();
-        if (n == 1) {
-            out.put(list.get(0), new int[]{x, y, w, h});
-            return;
-        }
-        int avail = Math.max(MIN_H * n, h - sep * (n - 1));
-        double sum = 0;
+        int shadedCount = 0;
+        double sumUnshaded = 0;
         for (UiLayoutConfig.DockId id : list) {
-            sum += Math.max(0.15, snap.get(id).heightFrac);
+            UiLayoutConfig.PanelPlacement p = snap.get(id);
+            if (p.shaded) {
+                shadedCount++;
+            } else {
+                sumUnshaded += Math.max(0.15, p.heightFrac);
+            }
         }
+        int unshadedCount = n - shadedCount;
+        int availUnshaded = Math.max(MIN_H * Math.max(1, unshadedCount),
+                h - sep * Math.max(0, n - 1) - shadedCount * SHADED_H);
         int cy = y;
+        int remUnshaded = unshadedCount;
         for (int i = 0; i < n; i++) {
             UiLayoutConfig.DockId id = list.get(i);
-            int ch = (i == n - 1) ? (y + h - cy)
-                    : Math.max(MIN_H, (int) Math.round(avail * (Math.max(0.15, snap.get(id).heightFrac) / sum)));
-            out.put(id, new int[]{x, cy, w, Math.max(MIN_H, ch)});
+            UiLayoutConfig.PanelPlacement p = snap.get(id);
+            int ch;
+            if (p.shaded) {
+                ch = Math.min(SHADED_H, Math.max(SHADED_H, y + h - cy));
+            } else if (remUnshaded == 1) {
+                int trailingReserve = 0;
+                for (int j = i + 1; j < n; j++) {
+                    trailingReserve += (snap.get(list.get(j)).shaded ? SHADED_H : MIN_H) + sep;
+                }
+                ch = Math.max(MIN_H, y + h - cy - trailingReserve);
+                remUnshaded--;
+            } else {
+                ch = Math.max(MIN_H, (int) Math.round(availUnshaded * (Math.max(0.15, p.heightFrac) / Math.max(0.15, sumUnshaded))));
+                remUnshaded--;
+            }
+            out.put(id, new int[]{x, cy, w, ch});
             cy += ch + sep;
         }
     }
@@ -319,10 +367,14 @@ public final class DockLayoutManager {
             if (r[2] <= 0 || r[3] <= 0) {
                 continue;
             }
-            UiLayoutConfig.DockZone z = snap.get(id).zone;
-            switch (z) {
-                case LEFT -> vx0 = Math.max(vx0, r[0] + r[2] + gap);
-                case RIGHT -> vx1 = Math.min(vx1, r[0] - gap);
+            UiLayoutConfig.PanelPlacement p = snap.get(id);
+            switch (p.zone) {
+                case LEFT -> {
+                    if (!p.shaded) vx0 = Math.max(vx0, r[0] + r[2] + gap);
+                }
+                case RIGHT -> {
+                    if (!p.shaded) vx1 = Math.min(vx1, r[0] - gap);
+                }
                 case TOP -> vy0 = Math.max(vy0, r[1] + r[3] + gap);
                 case BOTTOM -> vy1 = Math.min(vy1, r[1] - gap);
                 case FLOATING -> {
@@ -408,7 +460,8 @@ public final class DockLayoutManager {
         if (mx < x - 3 || mx > x + w + 3 || my < y - 3 || my > y + h + 3) {
             return 0;
         }
-        UiLayoutConfig.DockZone zone = UiLayoutConfig.get().activePlacement(id).zone;
+        UiLayoutConfig.PanelPlacement placement = UiLayoutConfig.get().activePlacement(id);
+        UiLayoutConfig.DockZone zone = placement.zone;
         boolean onW = Math.abs(mx - x) <= 4;
         boolean onE = Math.abs(mx - (x + w)) <= 4;
         boolean onN = Math.abs(my - y) <= 4;
@@ -429,6 +482,9 @@ public final class DockLayoutManager {
             case TOP -> EDGE_S | EDGE_E | EDGE_W;
             case FLOATING -> EDGE_W | EDGE_E | EDGE_N | EDGE_S;
         };
+        if (placement.shaded) {
+            allowed &= ~(EDGE_N | EDGE_S);
+        }
         // Only allow perpendicular split resize when edge is inside workspace.
         if (zone == UiLayoutConfig.DockZone.LEFT || zone == UiLayoutConfig.DockZone.RIGHT) {
             if (y + h >= this.workY + this.workH - 4) {
@@ -442,7 +498,7 @@ public final class DockLayoutManager {
         return mask & allowed;
     }
 
-    /** Handles mouse down on panel resize borders or panel headers. Returns true if consumed. */
+    /** Handles mouse down on panel resize borders, header collapse chevron, or drag grip. Returns true if consumed. */
     public boolean mouseClicked(double mx, double my, int button, boolean headerControlHit) {
         if (this.hidden || button != 0) {
             return false;
@@ -465,7 +521,13 @@ public final class DockLayoutManager {
             }
             if (!headerControlHit
                     && mx >= r[0] && mx < r[0] + r[2]
-                    && my >= r[1] && my < r[1] + HEADER_H + 1) {
+                    && my >= r[1] && my < r[1] + HEADER_H + 2) {
+                int chevX0 = r[0] + (r[2] > 28 ? 10 : 2);
+                int chevX1 = chevX0 + 12;
+                if (mx >= chevX0 && mx < chevX1) {
+                    toggleShaded(id);
+                    return true;
+                }
                 this.pendingDragDock = id;
                 this.pressX = (int) Math.round(mx);
                 this.pressY = (int) Math.round(my);
@@ -618,14 +680,23 @@ public final class DockLayoutManager {
         this.snapGuideY = Integer.MIN_VALUE;
 
         if (snap) {
+            UiLayoutConfig.LayoutSnapshot vacated = cfg.active().copy();
+            UiLayoutConfig.PanelPlacement dp = vacated.get(this.activeDragDock);
+            dp.zone = UiLayoutConfig.DockZone.FLOATING;
+            dp.relOffsetX = 0;
+            dp.relOffsetY = 0;
+            int gap = Math.max(2, this.tileGap);
+            Map<UiLayoutConfig.DockId, int[]> vacatedRects = computeRects(
+                    vacated, this.screenW, this.screenH, this.topBarH, this.footerH, gap, this.hidden, this.scaleFactor);
+
             int edgeX = Math.max(24, (int) Math.round(this.workW * 0.085));
             int edgeY = Math.max(20, (int) Math.round(this.workH * 0.095));
             if (mx <= this.workX + edgeX) {
                 this.dropZone = UiLayoutConfig.DockZone.LEFT;
                 this.dropOrder = 0;
                 this.dropAnchor = UiLayoutConfig.AnchorPoint.MID_LEFT;
-                int gw = clamp((int) Math.round(cfg.activePlacement(this.activeDragDock).widthFrac * this.workW), MIN_W, this.workW / 2);
-                this.ghostRect = new int[]{this.workX, this.workY, gw, this.workH};
+                this.ghostRect = computeDropPreviewRect(cfg.active(), this.activeDragDock,
+                        this.dropZone, this.dropOrder, this.dropAnchor, rawX, rawY, this.dragW, this.dragH);
                 this.snapHint = "推荐停靠: 左侧停靠";
                 return;
             }
@@ -633,8 +704,8 @@ public final class DockLayoutManager {
                 this.dropZone = UiLayoutConfig.DockZone.RIGHT;
                 this.dropOrder = 1;
                 this.dropAnchor = UiLayoutConfig.AnchorPoint.MID_RIGHT;
-                int gw = clamp((int) Math.round(cfg.activePlacement(this.activeDragDock).widthFrac * this.workW), MIN_W, this.workW / 2);
-                this.ghostRect = new int[]{this.workX + this.workW - gw, this.workY, gw, this.workH};
+                this.ghostRect = computeDropPreviewRect(cfg.active(), this.activeDragDock,
+                        this.dropZone, this.dropOrder, this.dropAnchor, rawX, rawY, this.dragW, this.dragH);
                 this.snapHint = "推荐停靠: 右侧停靠";
                 return;
             }
@@ -642,8 +713,8 @@ public final class DockLayoutManager {
                 this.dropZone = UiLayoutConfig.DockZone.TOP;
                 this.dropOrder = 0;
                 this.dropAnchor = UiLayoutConfig.AnchorPoint.TOP_CENTER;
-                int gh = clamp((int) Math.round(cfg.activePlacement(this.activeDragDock).heightFrac * this.workH), MIN_H, this.workH / 2);
-                this.ghostRect = new int[]{this.workX, this.workY, this.workW, gh};
+                this.ghostRect = computeDropPreviewRect(cfg.active(), this.activeDragDock,
+                        this.dropZone, this.dropOrder, this.dropAnchor, rawX, rawY, this.dragW, this.dragH);
                 this.snapHint = "推荐停靠: 顶部停靠";
                 return;
             }
@@ -651,39 +722,31 @@ public final class DockLayoutManager {
                 this.dropZone = UiLayoutConfig.DockZone.BOTTOM;
                 this.dropOrder = 2;
                 this.dropAnchor = UiLayoutConfig.AnchorPoint.BOTTOM_CENTER;
-                int gh = clamp((int) Math.round(cfg.activePlacement(this.activeDragDock).heightFrac * this.workH), MIN_H, this.workH / 2);
-                this.ghostRect = new int[]{this.workX, this.workY + this.workH - gh, this.workW, gh};
+                this.ghostRect = computeDropPreviewRect(cfg.active(), this.activeDragDock,
+                        this.dropZone, this.dropOrder, this.dropAnchor, rawX, rawY, this.dragW, this.dragH);
                 this.snapHint = "推荐停靠: 底部停靠";
                 return;
             }
 
-            // VS Code style split-stack onto an existing docked panel
-            UiLayoutConfig.LayoutSnapshot activeSnap = cfg.active();
+            // VS Code style split-stack onto an existing docked panel using post-vacate layout rects
             for (UiLayoutConfig.DockId other : UiLayoutConfig.DockId.values()) {
                 if (other == this.activeDragDock) {
                     continue;
                 }
-                UiLayoutConfig.PanelPlacement op = activeSnap.get(other);
+                UiLayoutConfig.PanelPlacement op = vacated.get(other);
                 if (op.collapsed || op.zone == UiLayoutConfig.DockZone.FLOATING) {
                     continue;
                 }
-                int[] or = rect(other);
-                if (or[2] > 0 && or[3] > 0 && mx >= or[0] && mx < or[0] + or[2] && my >= or[1] && my < or[1] + or[3]) {
+                int[] or = vacatedRects.get(other);
+                if (or != null && or[2] > 0 && or[3] > 0 && mx >= or[0] && mx < or[0] + or[2] && my >= or[1] && my < or[1] + or[3]) {
                     boolean firstHalf = (op.zone == UiLayoutConfig.DockZone.LEFT || op.zone == UiLayoutConfig.DockZone.RIGHT)
                             ? (my < or[1] + or[3] / 2)
                             : (mx < or[0] + or[2] / 2);
                     this.dropZone = op.zone;
                     this.dropOrder = firstHalf ? Math.max(-5, op.order - 1) : (op.order + 1);
                     this.dropAnchor = op.anchor;
-                    if (op.zone == UiLayoutConfig.DockZone.LEFT || op.zone == UiLayoutConfig.DockZone.RIGHT) {
-                        int sh = Math.max(MIN_H, or[3] / 2);
-                        int sy = firstHalf ? or[1] : (or[1] + or[3] - sh);
-                        this.ghostRect = new int[]{or[0], sy, or[2], sh};
-                    } else {
-                        int sw = Math.max(MIN_W, or[2] / 2);
-                        int sx = firstHalf ? or[0] : (or[0] + or[2] - sw);
-                        this.ghostRect = new int[]{sx, or[1], sw, or[3]};
-                    }
+                    this.ghostRect = computeDropPreviewRect(cfg.active(), this.activeDragDock,
+                            this.dropZone, this.dropOrder, this.dropAnchor, rawX, rawY, this.dragW, this.dragH);
                     this.snapHint = "推荐分栏停靠: " + op.zone.zh;
                     return;
                 }
@@ -885,22 +948,22 @@ public final class DockLayoutManager {
             }
         }
 
-        // VS Code-style edge drop hints, animated ghost preview, snap guide lines & anchor badge during drag
+        // VS Code-style edge drop hints, exact non-overlapping animated ghost preview, snap guide lines & anchor badge
         if (this.activeDragDock != null && this.ghostRect != null) {
-            int railCol = 0x26000000 | (cfg.current().primaryRgb & 0xFFFFFF);
-            int railBorder = 0x55000000 | (cfg.current().secondaryRgb & 0xFFFFFF);
-            int ew = Math.max(20, this.workW / 14);
-            int eh = Math.max(16, this.workH / 12);
-            Ui.roundedFrame(g, this.workX, this.workY + eh, ew, Math.max(12, this.workH - eh * 2), 3, railCol, railBorder);
-            Ui.roundedFrame(g, this.workX + this.workW - ew, this.workY + eh, ew, Math.max(12, this.workH - eh * 2), 3, railCol, railBorder);
-            Ui.roundedFrame(g, this.workX + ew + 4, this.workY, Math.max(16, this.workW - ew * 2 - 8), eh, 3, railCol, railBorder);
-            Ui.roundedFrame(g, this.workX + ew + 4, this.workY + this.workH - eh, Math.max(16, this.workW - ew * 2 - 8), eh, 3, railCol, railBorder);
+            drawDropTargetPill(g, this.workX + 2, this.workY + (this.workH - 44) / 2, 12, 44,
+                    this.dropZone == UiLayoutConfig.DockZone.LEFT, cfg);
+            drawDropTargetPill(g, this.workX + this.workW - 14, this.workY + (this.workH - 44) / 2, 12, 44,
+                    this.dropZone == UiLayoutConfig.DockZone.RIGHT, cfg);
+            drawDropTargetPill(g, this.workX + (this.workW - 56) / 2, this.workY + 2, 56, 12,
+                    this.dropZone == UiLayoutConfig.DockZone.TOP, cfg);
+            drawDropTargetPill(g, this.workX + (this.workW - 56) / 2, this.workY + this.workH - 14, 56, 12,
+                    this.dropZone == UiLayoutConfig.DockZone.BOTTOM, cfg);
 
             int gx = Math.round(UiAnimator.smooth("ghost:x", this.ghostRect[0], 26.0f, this.ghostRect[0]));
             int gy = Math.round(UiAnimator.smooth("ghost:y", this.ghostRect[1], 26.0f, this.ghostRect[1]));
             int gw = Math.round(UiAnimator.smooth("ghost:w", this.ghostRect[2], 26.0f, this.ghostRect[2]));
             int gh = Math.round(UiAnimator.smooth("ghost:h", this.ghostRect[3], 26.0f, this.ghostRect[3]));
-            int ghostFill = 0x44000000 | (cfg.current().primaryRgb & 0xFFFFFF);
+            int ghostFill = 0x3D000000 | (cfg.current().primaryRgb & 0xFFFFFF);
             Ui.roundedFrame(g, gx, gy, gw, gh, cfg.panelRadius(), ghostFill, cfg.accent2());
 
             if (this.snapGuideX != Integer.MIN_VALUE) {
@@ -930,6 +993,50 @@ public final class DockLayoutManager {
                 g.fill(this.workX, this.snapGuideY, this.workX + this.workW, this.snapGuideY + 1, cfg.accent2());
             }
         }
+    }
+
+    /** Requests directional resize / move mouse cursors for hovered or active dock borders. */
+    public void applyCursor(GuiGraphicsExtractor g) {
+        if (this.hidden) {
+            return;
+        }
+        if (this.activeDragDock != null) {
+            Ui.requestResizeCursor(g, 0, true);
+        } else if (this.activeResizeDock != null) {
+            Ui.requestResizeCursor(g, this.activeResizeMask, false);
+        } else if (this.hoverResizeDock != null && this.hoverResizeMask != 0) {
+            Ui.requestResizeCursor(g, this.hoverResizeMask, false);
+        }
+    }
+
+    private static void drawDropTargetPill(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean active, UiThemeConfig cfg) {
+        int fill = active ? (0x66000000 | (cfg.current().primaryRgb & 0xFFFFFF)) : (0x2A000000 | (cfg.current().primaryRgb & 0xFFFFFF));
+        int border = active ? cfg.accent2() : (0x66000000 | (cfg.current().secondaryRgb & 0xFFFFFF));
+        Ui.roundedFrame(g, x, y, w, h, Math.min(4, Math.min(w, h) / 2), fill, border);
+    }
+
+    private int[] computeDropPreviewRect(UiLayoutConfig.LayoutSnapshot activeSnap, UiLayoutConfig.DockId dragId,
+            UiLayoutConfig.DockZone zone, int order, UiLayoutConfig.AnchorPoint anchor,
+            int fx, int fy, int fw, int fh) {
+        UiLayoutConfig.LayoutSnapshot preview = activeSnap.copy();
+        UiLayoutConfig.PanelPlacement p = preview.get(dragId);
+        p.zone = zone;
+        p.order = order;
+        p.anchor = anchor;
+        p.widthFrac = Math.max(0.10, Math.min(0.85, (double) fw / Math.max(1, this.workW)));
+        p.heightFrac = Math.max(0.10, Math.min(0.85, (double) fh / Math.max(1, this.workH)));
+        if (zone == UiLayoutConfig.DockZone.FLOATING) {
+            updateFloatingOffsetsForAnchor(p, fx, fy, fw, fh);
+        } else {
+            p.relOffsetX = 0.0;
+            p.relOffsetY = 0.0;
+        }
+        p.clamp();
+        int gap = Math.max(2, this.tileGap);
+        Map<UiLayoutConfig.DockId, int[]> rects = computeRects(
+                preview, this.screenW, this.screenH, this.topBarH, this.footerH, gap, false, this.scaleFactor);
+        int[] r = rects.get(dragId);
+        return r != null ? r : new int[]{fx, fy, fw, fh};
     }
 
     private static int clamp(int v, int lo, int hi) {

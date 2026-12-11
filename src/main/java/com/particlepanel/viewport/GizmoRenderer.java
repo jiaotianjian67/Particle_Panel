@@ -3,6 +3,7 @@
 package com.particlepanel.viewport;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.gizmos.GizmoProperties;
 import net.minecraft.gizmos.GizmoStyle;
@@ -48,7 +49,7 @@ public final class GizmoRenderer {
         });
     }
 
-    public static void drawTranslateGizmo(Vec3 anchor, double scale, GizmoHandle hovered, GizmoHandle active, String label) {
+    public static void drawTranslateGizmo(Camera camera, Vec3 anchor, double scale, GizmoHandle hovered, GizmoHandle active, String label) {
         if (anchor == null) {
             return;
         }
@@ -63,18 +64,24 @@ public final class GizmoRenderer {
             Gizmos.line(anchor.add(0, 0, -64), anchor.add(0, 0, 64), 0x665A86C2, 1.2f).setAlwaysOnTop();
         }
 
-        // Slender axis arrows
+        // Slender axis shafts + compact solid 3D cone arrowheads
         int cx = highlight == GizmoHandle.AXIS_X ? COL_X_HOVER : COL_X;
         int cy = highlight == GizmoHandle.AXIS_Y ? COL_Y_HOVER : COL_Y;
         int cz = highlight == GizmoHandle.AXIS_Z ? COL_Z_HOVER : COL_Z;
-        Gizmos.arrow(anchor, anchor.add(scale, 0, 0), cx, highlight == GizmoHandle.AXIS_X ? 3.2f : 2.2f).setAlwaysOnTop();
-        Gizmos.arrow(anchor, anchor.add(0, scale, 0), cy, highlight == GizmoHandle.AXIS_Y ? 3.2f : 2.2f).setAlwaysOnTop();
-        Gizmos.arrow(anchor, anchor.add(0, 0, scale), cz, highlight == GizmoHandle.AXIS_Z ? 3.2f : 2.2f).setAlwaysOnTop();
+        drawAxisArrow(anchor, new Vec3(1, 0, 0), scale, cx, highlight == GizmoHandle.AXIS_X);
+        drawAxisArrow(anchor, new Vec3(0, 1, 0), scale, cy, highlight == GizmoHandle.AXIS_Y);
+        drawAxisArrow(anchor, new Vec3(0, 0, 1), scale, cz, highlight == GizmoHandle.AXIS_Z);
 
-        // Axis labels
-        Gizmos.billboardText("X", anchor.add(scale * 1.10, 0, 0), TextGizmo.Style.forColorAndCentered(cx)).setAlwaysOnTop();
-        Gizmos.billboardText("Y", anchor.add(0, scale * 1.10, 0), TextGizmo.Style.forColorAndCentered(cy)).setAlwaysOnTop();
-        Gizmos.billboardText("Z", anchor.add(0, 0, scale * 1.10), TextGizmo.Style.forColorAndCentered(cz)).setAlwaysOnTop();
+        // Axis labels with screen-constant scale across zoom levels
+        Vec3 pxPos = anchor.add(scale * 1.12, 0, 0);
+        Vec3 pyPos = anchor.add(0, scale * 1.12, 0);
+        Vec3 pzPos = anchor.add(0, 0, scale * 1.12);
+        Gizmos.billboardText("X", pxPos,
+                TextGizmo.Style.forColorAndCentered(cx).withScale(screenConstantTextScale(camera, pxPos, 0.045f, 0.14f, 4.5f))).setAlwaysOnTop();
+        Gizmos.billboardText("Y", pyPos,
+                TextGizmo.Style.forColorAndCentered(cy).withScale(screenConstantTextScale(camera, pyPos, 0.045f, 0.14f, 4.5f))).setAlwaysOnTop();
+        Gizmos.billboardText("Z", pzPos,
+                TextGizmo.Style.forColorAndCentered(cz).withScale(screenConstantTextScale(camera, pzPos, 0.045f, 0.14f, 4.5f))).setAlwaysOnTop();
 
         // Subtle plane quads (XY, XZ, YZ)
         double p0 = scale * 0.22;
@@ -97,9 +104,68 @@ public final class GizmoRenderer {
                 GizmoStyle.strokeAndFill(centerStroke, 1.3f, centerFill)).setAlwaysOnTop();
 
         if (label != null && !label.isEmpty()) {
-            Gizmos.billboardText(label, anchor.add(0, -scale * 0.22, 0),
-                    TextGizmo.Style.forColorAndCentered(COL_HOVER_PLANE)).setAlwaysOnTop();
+            Vec3 lblPos = anchor.add(0, -scale * 0.24, 0);
+            Gizmos.billboardText(label, lblPos,
+                    TextGizmo.Style.forColorAndCentered(COL_HOVER_PLANE).withScale(screenConstantTextScale(camera, lblPos, 0.036f, 0.12f, 3.8f))).setAlwaysOnTop();
         }
+    }
+
+    private static void drawAxisArrow(Vec3 anchor, Vec3 dir, double len, int color, boolean highlighted) {
+        double headStartFrac = 0.83;
+        Vec3 shaftEnd = anchor.add(dir.scale(len * (headStartFrac + 0.015)));
+        Gizmos.line(anchor, shaftEnd, color, highlighted ? 3.0f : 2.1f).setAlwaysOnTop();
+
+        Vec3 base = anchor.add(dir.scale(len * headStartFrac));
+        Vec3 tip = anchor.add(dir.scale(len));
+        double radius = len * (highlighted ? 0.052 : 0.040);
+        Vec3 ref = Math.abs(dir.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+        Vec3 u = dir.cross(ref).normalize();
+        Vec3 v = dir.cross(u).normalize();
+
+        final int sides = 10;
+        Vec3[] sideVerts = new Vec3[sides + 2];
+        Vec3[] sideRev = new Vec3[sides + 2];
+        Vec3[] capVerts = new Vec3[sides + 2];
+        Vec3[] capRev = new Vec3[sides + 2];
+        sideVerts[0] = tip;
+        sideRev[0] = tip;
+        capVerts[0] = base;
+        capRev[0] = base;
+        for (int i = 0; i <= sides; i++) {
+            double ang = (Math.PI * 2.0 * i) / sides;
+            Vec3 ringPt = base.add(u.scale(Math.cos(ang) * radius)).add(v.scale(Math.sin(ang) * radius));
+            sideVerts[i + 1] = ringPt;
+            sideRev[sides + 1 - i] = ringPt;
+            capVerts[i + 1] = ringPt;
+            capRev[sides + 1 - i] = ringPt;
+        }
+        int baseColor = multiplyRgb(color, 0.78);
+        Gizmos.addGizmo((primitives, alpha) -> {
+            int coneArgb = scaleAlpha(color, alpha);
+            int capArgb = scaleAlpha(baseColor, alpha);
+            primitives.addTriangleFan(sideVerts, coneArgb);
+            primitives.addTriangleFan(sideRev, coneArgb);
+            primitives.addTriangleFan(capVerts, capArgb);
+            primitives.addTriangleFan(capRev, capArgb);
+        }).setAlwaysOnTop();
+    }
+
+    private static float screenConstantTextScale(Camera camera, Vec3 pos, float factor, float minScale, float maxScale) {
+        double dist = camera == null ? 14.0 : Math.max(1.2, camera.position().distanceTo(pos));
+        return (float) GizmoMath.clamp(dist * factor, minScale, maxScale);
+    }
+
+    private static int scaleAlpha(int argb, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(((argb >>> 24) & 0xFF) * alpha)));
+        return (a << 24) | (argb & 0xFFFFFF);
+    }
+
+    private static int multiplyRgb(int argb, double factor) {
+        int a = (argb >>> 24) & 0xFF;
+        int r = (int) Math.round(((argb >> 16) & 0xFF) * factor);
+        int g = (int) Math.round(((argb >> 8) & 0xFF) * factor);
+        int b = (int) Math.round((argb & 0xFF) * factor);
+        return (a << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
     }
 
     private static void drawPlaneHandle(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int stroke, int fill) {
@@ -122,7 +188,7 @@ public final class GizmoRenderer {
         }
     }
 
-    public static void drawMarker(Vec3 pos, double halfSize, int strokeArgb, int fillArgb, String label, boolean alwaysOnTop) {
+    public static void drawMarker(Camera camera, Vec3 pos, double halfSize, int strokeArgb, int fillArgb, String label, boolean alwaysOnTop) {
         GizmoProperties props = Gizmos.cuboid(
                 new AABB(pos.x - halfSize, pos.y - halfSize, pos.z - halfSize,
                         pos.x + halfSize, pos.y + halfSize, pos.z + halfSize),
@@ -131,8 +197,10 @@ public final class GizmoRenderer {
             props.setAlwaysOnTop();
         }
         if (label != null && !label.isEmpty()) {
-            GizmoProperties tp = Gizmos.billboardText(label, pos.add(0, halfSize + 0.45, 0),
-                    TextGizmo.Style.forColorAndCentered(strokeArgb));
+            double dist = camera == null ? 14.0 : Math.max(1.2, camera.position().distanceTo(pos));
+            Vec3 lblPos = pos.add(0, halfSize + Math.max(0.28, dist * 0.032), 0);
+            GizmoProperties tp = Gizmos.billboardText(label, lblPos,
+                    TextGizmo.Style.forColorAndCentered(strokeArgb).withScale(screenConstantTextScale(camera, lblPos, 0.036f, 0.12f, 3.8f)));
             if (alwaysOnTop) {
                 tp.setAlwaysOnTop();
             }

@@ -41,6 +41,8 @@ public final class EditorCamera {
     private static boolean keyUp;
     private static boolean keyDown;
 
+    private static double moveSpeed = 1.0;
+
     private static boolean savedHideGui;
     private static boolean hasSavedHideGui;
     private static boolean switchingScreens;
@@ -78,6 +80,14 @@ public final class EditorCamera {
 
     public static Vec3 focus() {
         return new Vec3(focusX, focusY, focusZ);
+    }
+
+    public static double moveSpeed() {
+        return moveSpeed;
+    }
+
+    public static void setMoveSpeed(double speed) {
+        moveSpeed = GizmoMath.clamp(speed, 0.1, 100.0);
     }
 
     public static void prepareScreenSwitch() {
@@ -235,7 +245,7 @@ public final class EditorCamera {
         if (!active || Math.abs(scrollY) < 1e-6) {
             return;
         }
-        targetOrbitDist = GizmoMath.clamp(targetOrbitDist * Math.pow(0.84, scrollY), 2.5, 220.0);
+        targetOrbitDist = GizmoMath.clamp(targetOrbitDist * Math.pow(0.93, scrollY), 2.5, 220.0);
     }
 
     /** Rotates camera in place (right mouse drag). */
@@ -297,7 +307,7 @@ public final class EditorCamera {
             boolean dn = keyDown || (window != 0L && (GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
                     || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_Q) == GLFW.GLFW_PRESS));
             boolean boost = window != 0L && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS;
-            double speed = boost ? 32.0 : 16.0;
+            double speed = (boost ? 32.0 : 16.0) * moveSpeed;
             if (w) {
                 targetVx += fwd.x * speed;
                 targetVy += fwd.y * speed;
@@ -343,7 +353,7 @@ public final class EditorCamera {
             return;
         }
 
-        double smoothAlpha = 1.0 - Math.exp(-16.0 * dt);
+        double smoothAlpha = 1.0 - Math.exp(-12.0 * dt);
         boolean changed = false;
         if (Math.abs(targetOrbitDist - orbitDist) > 1e-3) {
             orbitDist += (targetOrbitDist - orbitDist) * smoothAlpha;
