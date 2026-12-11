@@ -28,6 +28,7 @@ public final class UiThemeConfig {
 
     public static final class StyleSettings {
         public int opacity;
+        public int modalOpacity = 96;
         public int cornerRadius;
         public int primaryRgb;
         public int secondaryRgb;
@@ -62,6 +63,7 @@ public final class UiThemeConfig {
         public static StyleSettings defaultsFor(UiThemePreset preset) {
             StyleSettings s = new StyleSettings();
             s.opacity = preset.defaultOpacity;
+            s.modalOpacity = 96;
             s.cornerRadius = preset.defaultRadius;
             s.primaryRgb = preset.defaultPrimaryRgb;
             s.secondaryRgb = preset.defaultSecondaryRgb;
@@ -71,6 +73,10 @@ public final class UiThemeConfig {
 
         public void clamp() {
             this.opacity = Math.max(35, Math.min(100, this.opacity));
+            if (this.modalOpacity <= 0) {
+                this.modalOpacity = 96;
+            }
+            this.modalOpacity = Math.max(50, Math.min(100, this.modalOpacity));
             this.cornerRadius = Math.max(0, Math.min(8, this.cornerRadius));
             this.primaryRgb &= 0xFFFFFF;
             this.secondaryRgb &= 0xFFFFFF;
@@ -218,6 +224,24 @@ public final class UiThemeConfig {
         return Math.max(85, Math.min(255, Math.round(current().opacity * 2.55f)));
     }
 
+    public int modalAlphaByte() {
+        return Math.max(128, Math.min(255, Math.round(current().modalOpacity * 2.55f)));
+    }
+
+    public int modalBg() {
+        int a = modalAlphaByte();
+        int rgb = this.activePreset.elevatedSurfaceRgb;
+        if (this.activePreset == UiThemePreset.GOOGLE) {
+            double amt = switch (current().googleElevation) {
+                case 0 -> 0.0;
+                case 2 -> 0.08;
+                default -> 0.04;
+            };
+            rgb = mixRgb(rgb, current().primaryRgb, amt);
+        }
+        return (a << 24) | (rgb & 0xFFFFFF);
+    }
+
     public int panelBg() {
         int rgb = this.activePreset.baseSurfaceRgb;
         if (this.activePreset == UiThemePreset.GOOGLE && current().googleElevation > 0) {
@@ -255,8 +279,7 @@ public final class UiThemeConfig {
         if (this.activePreset == UiThemePreset.VSCODE && s.vscodeTintedStatusBar) {
             return (Math.min(255, alphaByte() + 14) << 24) | s.primaryRgb;
         }
-        int rgb = mixRgb(this.activePreset.baseSurfaceRgb, 0x000000, 0.12);
-        return (Math.min(255, alphaByte() + 12) << 24) | rgb;
+        return panelBg();
     }
 
     public int headerBg(boolean active) {

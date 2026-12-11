@@ -57,18 +57,21 @@ public final class UiThemeDialog {
 
     // Slider & 2D picker bounds for smooth click/drag interaction
     private int opTrackX, opTrackY, opTrackW;
+    private int modalOpTrackX, modalOpTrackY, modalOpTrackW;
     private int radTrackX, radTrackY, radTrackW;
     private int fontTrackX, fontTrackY, fontTrackW;
     private int svX, svY, svW, svH;
     private int hueX, hueY, hueW, hueH;
-    private int dragTarget; // 0=none, 1=opacity, 2=radius, 3=sv2d, 4=hue, 5=fontSize
+    private int dragTarget; // 0=none, 1=opacity, 2=radius, 3=sv2d, 4=hue, 5=fontSize, 6=modalOpacity, 7=fontDropScroll
 
     // Font dropdown drawer state
     private boolean fontDropdownOpen;
     private int fontDropdownScroll;
     private int fontDropdownMaxScroll;
+    private final SmoothScroll fontDropScrollState = new SmoothScroll();
     private int fontDropX, fontDropY, fontDropW, fontDropH;
     private int dropListX, dropListY, dropListW, dropListH;
+    private int dropSbX, dropSbY, dropSbW, dropSbH, dropSbGrab;
 
     public boolean isOpen() {
         return this.open;
@@ -115,13 +118,13 @@ public final class UiThemeDialog {
         }
 
         float openT = UiAnimator.smooth("modal:theme", 1.0f, 20.0f, 0.0f);
-        int w = Math.min(454, screenW - 14);
-        int h = Math.min(290, screenH - 12);
+        int w = Math.min(540, screenW - 14);
+        int h = Math.min(324, screenH - 12);
         int x = (screenW - w) / 2;
         int y = (screenH - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
 
         Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
-        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.panelBgElevated(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.modalBg(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
         Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "外观风格设置 · 当前: " + active.zh, true);
 
         // Preset strip (5 equal buttons across full dialog width)
@@ -146,7 +149,7 @@ public final class UiThemeDialog {
         Ui.slidingIndicator(g, "ind:themeTab", activeTabX + 3, Math.max(8, tabW - 6), py + 12, 2, cfg.accent2());
 
         // Split below tabs into Left controls & Right 2D HSV Color Picker
-        int rightW = Math.min(168, Math.max(132, w * 38 / 100));
+        int rightW = Math.min(200, Math.max(146, w * 38 / 100));
         int leftW = availW - rightW - 8;
         int rightX = px + leftW + 8;
         int topContentY = py + 18;
@@ -157,6 +160,7 @@ public final class UiThemeDialog {
         // ---- Left column: Sliders, Font/Density, Color target + swatches, Exclusive options ----
         int ry = topContentY;
         ry = drawSlider(g, font, cfg, px, ry, leftW, "透明度", s.opacity + "%", (s.opacity - 35) / 65.0, mouseX, mouseY, 1);
+        ry = drawSlider(g, font, cfg, px, ry, leftW, "弹窗透明", s.modalOpacity + "%", (s.modalOpacity - 50) / 50.0, mouseX, mouseY, 6);
         ry = drawSlider(g, font, cfg, px, ry, leftW, "圆角", s.cornerRadius + "px", s.cornerRadius / 8.0, mouseX, mouseY, 2);
         ry = drawSlider(g, font, cfg, px, ry, leftW, "字号", cfg.fontSizePct() + "%", (cfg.fontSizePct() - 75) / 75.0, mouseX, mouseY, 5);
 
@@ -256,7 +260,7 @@ public final class UiThemeDialog {
         }
 
         // ---- Right column: 2D HSV Saturation-Value Square + Hue Bar + Live Preview ----
-        renderRightColorPicker(g, font, cfg, rightX, topContentY, rightW, activeRgb, mouseX, mouseY, hots);
+        renderRightColorPicker(g, font, cfg, rightX, topContentY, rightW, Math.max(110, Math.min(144, h - 134)), activeRgb, mouseX, mouseY, hots);
 
         // Bottom actions
         int by = y + h - 20;
@@ -292,7 +296,8 @@ public final class UiThemeDialog {
 
         int totalH = fonts.size() * rowH;
         this.fontDropdownMaxScroll = Math.max(0, totalH - (targetDh - 4));
-        this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll));
+        this.fontDropScrollState.setMax(this.fontDropdownMaxScroll);
+        this.fontDropdownScroll = this.fontDropScrollState.update();
 
         // Soft backdrop shadow + elevated drawer frame
         int dr = cfg.panelRadius();
@@ -300,7 +305,7 @@ public final class UiThemeDialog {
         Ui.roundedFrame(g, dx, dy, dw, dh, dr, cfg.panelBgElevated(), cfg.accent());
 
         String currentFam = cfg.fontFamily();
-        int scrollBarW = this.fontDropdownMaxScroll > 0 ? 4 : 0;
+        int scrollBarW = this.fontDropdownMaxScroll > 0 ? (Ui.SCROLLBAR_THICKNESS + 2) : 0;
         int rowR = cfg.microRadius(rowH);
         g.enableScissor(dx + 1, dy + 2, dx + dw - 1, dy + dh - 2);
         for (int i = 0; i < fonts.size(); i++) {
@@ -328,27 +333,32 @@ public final class UiThemeDialog {
         g.disableScissor();
 
         if (this.fontDropdownMaxScroll > 0 && this.dropListH > 12) {
-            int sbX = dx + dw - 4;
-            int sbY = this.dropListY;
-            int sbH = this.dropListH;
-            Ui.roundedFill(g, sbX, sbY, 2, sbH, Math.min(1, cfg.microRadius(2)), 0x33000000);
-            int thumbH = Math.max(10, sbH * sbH / Math.max(1, totalH));
-            int thumbY = sbY + (sbH - thumbH) * this.fontDropdownScroll / Math.max(1, this.fontDropdownMaxScroll);
-            Ui.roundedFill(g, sbX, thumbY, 2, thumbH, Math.min(1, cfg.microRadius(2)), cfg.accent2());
+            this.dropSbX = dx + dw - Ui.SCROLLBAR_THICKNESS - 2;
+            this.dropSbY = this.dropListY;
+            this.dropSbW = Ui.SCROLLBAR_THICKNESS;
+            this.dropSbH = this.dropListH;
+            Ui.verticalScrollBar(g, "fontdrop", this.dropSbX, this.dropSbY, this.dropSbW, this.dropSbH,
+                    this.fontDropdownScroll, this.fontDropdownMaxScroll, totalH, mouseX, mouseY, this.dragTarget == 7);
+        } else {
+            this.dropSbW = 0;
         }
     }
 
     private int drawSlider(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
             int x, int y, int w, String label, String valueText, double norm, int mouseX, int mouseY, int dragKind) {
         Ui.text(g, font, label, x, y + Math.max(1, (12 - Ui.lineHeight(font)) / 2), cfg.textDim());
-        int trackX = x + 40;
-        int trackW = w - 40 - 34;
+        int trackX = x + 46;
+        int trackW = w - 46 - 34;
         int trackY = y + 2;
         int trackH = 8;
         if (dragKind == 1) {
             this.opTrackX = trackX;
             this.opTrackY = trackY - 2;
             this.opTrackW = trackW;
+        } else if (dragKind == 6) {
+            this.modalOpTrackX = trackX;
+            this.modalOpTrackY = trackY - 2;
+            this.modalOpTrackW = trackW;
         } else if (dragKind == 2) {
             this.radTrackX = trackX;
             this.radTrackY = trackY - 2;
@@ -369,15 +379,14 @@ public final class UiThemeDialog {
         RoundedRectRenderer.drawFill(g, knobX, trackY - 1, 4, trackH + 2, Math.min(2, cfg.panelRadius()), 0xFFF2F6FF);
 
         Ui.text(g, font, valueText, trackX + trackW + 5, y + Math.max(1, (12 - Ui.lineHeight(font)) / 2), cfg.text());
-        return y + 15;
+        return y + 14;
     }
 
     private void renderRightColorPicker(GuiGraphicsExtractor g, Font font, UiThemeConfig cfg,
-            int x, int y, int w, int activeRgb, int mouseX, int mouseY, HotSink hots) {
+            int x, int y, int w, int boxH, int activeRgb, int mouseX, int mouseY, HotSink hots) {
         Ui.sectionHeader(g, font, x, y, w, 12, this.editingSecondary ? "取色器 · 副色调" : "取色器 · 主色调");
         int py = y + 15;
         int boxW = w - 2;
-        int boxH = 112;
         this.svX = x + 1;
         this.svY = py;
         this.svW = boxW;
@@ -443,6 +452,15 @@ public final class UiThemeDialog {
             return false;
         }
         if (this.fontDropdownOpen) {
+            if (this.dropSbW > 0 && mx >= this.dropSbX - 2 && mx <= this.dropSbX + this.dropSbW + 2
+                    && my >= this.dropSbY && my < this.dropSbY + this.dropSbH) {
+                this.dragTarget = 7;
+                int totalH = UiThemeConfig.availableFonts().size() * 13;
+                int[] tb = Ui.scrollThumbBounds(this.dropSbY, this.dropSbH, this.fontDropdownScroll, this.fontDropdownMaxScroll, totalH);
+                this.dropSbGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+                applyFontDropScrollDrag(my);
+                return true;
+            }
             if (mx >= this.dropListX && mx < this.dropListX + this.dropListW
                     && my >= this.dropListY && my < this.dropListY + this.dropListH) {
                 int idx = (int) ((my - this.dropListY + this.fontDropdownScroll) / 13.0);
@@ -464,6 +482,11 @@ public final class UiThemeDialog {
         if (inSliderHit(mx, my, this.opTrackX, this.opTrackY, this.opTrackW, 14)) {
             this.dragTarget = 1;
             applySliderDrag(mx, 1);
+            return true;
+        }
+        if (inSliderHit(mx, my, this.modalOpTrackX, this.modalOpTrackY, this.modalOpTrackW, 14)) {
+            this.dragTarget = 6;
+            applySliderDrag(mx, 6);
             return true;
         }
         if (inSliderHit(mx, my, this.radTrackX, this.radTrackY, this.radTrackW, 14)) {
@@ -493,8 +516,7 @@ public final class UiThemeDialog {
         if (!this.open || !this.fontDropdownOpen) {
             return false;
         }
-        int delta = (int) Math.round(scrollY * 13.0);
-        this.fontDropdownScroll = Math.max(0, Math.min(this.fontDropdownMaxScroll, this.fontDropdownScroll - delta));
+        this.fontDropScrollState.wheel(scrollY, 26.0);
         return true;
     }
 
@@ -508,6 +530,8 @@ public final class UiThemeDialog {
             case 3 -> applySvPick(mx, my);
             case 4 -> applyHuePick(mx);
             case 5 -> applySliderDrag(mx, 5);
+            case 6 -> applySliderDrag(mx, 6);
+            case 7 -> applyFontDropScrollDrag(my);
             default -> {
                 return false;
             }
@@ -515,20 +539,48 @@ public final class UiThemeDialog {
         return true;
     }
 
+    private void applyFontDropScrollDrag(double my) {
+        if (this.fontDropdownMaxScroll <= 0 || this.dropSbH <= 0) {
+            return;
+        }
+        int totalH = UiThemeConfig.availableFonts().size() * 13;
+        int[] tb = Ui.scrollThumbBounds(this.dropSbY, this.dropSbH, this.fontDropdownScroll, this.fontDropdownMaxScroll, totalH);
+        int travel = Math.max(1, this.dropSbH - tb[1]);
+        double frac = Math.max(0.0, Math.min(1.0, (my - this.dropSbGrab - this.dropSbY) / travel));
+        int next = Math.max(0, Math.min(this.fontDropdownMaxScroll, (int) Math.round(frac * this.fontDropdownMaxScroll)));
+        this.fontDropScrollState.jumpTo(next);
+        this.fontDropdownScroll = next;
+    }
+
     public void mouseReleased() {
         if (this.dragTarget != 0) {
+            int finished = this.dragTarget;
             this.dragTarget = 0;
-            UiThemeConfig.get().save();
+            if (finished != 7) {
+                UiThemeConfig.get().save();
+            }
         }
     }
 
     private void applySliderDrag(double mx, int dragKind) {
-        int tx = dragKind == 1 ? this.opTrackX : (dragKind == 2 ? this.radTrackX : this.fontTrackX);
-        int tw = Math.max(1, dragKind == 1 ? this.opTrackW : (dragKind == 2 ? this.radTrackW : this.fontTrackW));
+        int tx = switch (dragKind) {
+            case 1 -> this.opTrackX;
+            case 2 -> this.radTrackX;
+            case 6 -> this.modalOpTrackX;
+            default -> this.fontTrackX;
+        };
+        int tw = Math.max(1, switch (dragKind) {
+            case 1 -> this.opTrackW;
+            case 2 -> this.radTrackW;
+            case 6 -> this.modalOpTrackW;
+            default -> this.fontTrackW;
+        });
         double t = Math.max(0.0, Math.min(1.0, (mx - tx) / tw));
         UiThemeConfig cfg = UiThemeConfig.get();
         if (dragKind == 1) {
             cfg.current().opacity = (int) Math.round(35 + t * 65.0);
+        } else if (dragKind == 6) {
+            cfg.current().modalOpacity = (int) Math.round(50 + t * 50.0);
         } else if (dragKind == 2) {
             cfg.current().cornerRadius = (int) Math.round(t * 8.0);
         } else {

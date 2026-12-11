@@ -253,7 +253,6 @@ public final class InteractivePresetPreview {
         }
         g.pose().popMatrix();
 
-        drawMiniAxisGizmo(g, x + 10, y + h - 10, yaw, pitch);
         drawInteractiveHint(g, font, x, y, w, h, cam.manual, cardHovered || dragging);
         g.disableScissor();
     }
@@ -437,7 +436,6 @@ public final class InteractivePresetPreview {
         }
         g.pose().popMatrix();
 
-        drawMiniAxisGizmo(g, x + 10, y + h - 10, yaw, pitch);
         drawInteractiveHint(g, font, x, y, w, h, cam.manual, cardHovered || dragging);
         g.disableScissor();
     }
@@ -460,28 +458,6 @@ public final class InteractivePresetPreview {
             int sx = cx + Math.round((float) (rx * scalePx * depth));
             int sy = cy + Math.round((float) (-ry * scalePx * depth));
             g.fill(sx, sy, sx + 1, sy + 1, 0x44647B9E);
-        }
-    }
-
-    private static void drawMiniAxisGizmo(GuiGraphicsExtractor g, int ox, int oy, float yaw, float pitch) {
-        float cosY = (float) Math.cos(yaw);
-        float sinY = (float) Math.sin(yaw);
-        float cosP = (float) Math.cos(pitch);
-        float sinP = (float) Math.sin(pitch);
-        float len = 6.0f;
-
-        drawAxisTick(g, ox, oy, cosY * len, -sinY * sinP * len, 0xAAC85C5C);
-        drawAxisTick(g, ox, oy, 0f, -cosP * len, 0xAA63AD6E);
-        drawAxisTick(g, ox, oy, -sinY * len, -cosY * sinP * len, 0xAA5A86C2);
-    }
-
-    private static void drawAxisTick(GuiGraphicsExtractor g, int ox, int oy, float dx, float dy, int col) {
-        int steps = 5;
-        for (int i = 1; i <= steps; i++) {
-            float t = i / (float) steps;
-            int px = Math.round(ox + dx * t);
-            int py = Math.round(oy + dy * t);
-            g.fill(px, py, px + 1, py + 1, col);
         }
     }
 

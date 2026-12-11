@@ -25,9 +25,13 @@ import com.particlepanel.viewport.ViewportScreen;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -96,13 +100,34 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int timelineTrackX;
     private int timelineTrackY;
     private int timelineTrackW;
+    private int timelineTrackH;
     private int timelineOffset;
+    private static final int TIMELINE_MIN_SPAN = 40;
+    private static final int TIMELINE_RULER_H = 10;
+    private static final int TIMELINE_LANE_H = 17;
+    private static final int TIMELINE_CLIP_H = 14;
     private final int[] libraryScrollRect = new int[4];
     private final int[] editorScrollRect = new int[4];
     private final int[] timelineScrollRect = new int[4];
-    private int scrollDrag;
+    private final int[] timelineVScrollRect = new int[4];
+    private final int[] timelineZoomSliderRect = new int[4];
+    private final int[] loadScrollRect = new int[4];
+    private final int[] galleryScrollRect = new int[4];
+    private final SmoothScroll presetScrollState = new SmoothScroll();
+    private final SmoothScroll editorScrollState = new SmoothScroll();
+    private final SmoothScroll galleryScrollState = new SmoothScroll();
+    private final SmoothScroll loadScrollState = new SmoothScroll();
+    private final SmoothScroll timelineVScrollState = new SmoothScroll();
+    private int scrollDrag; // 1=library, 2=editor, 3=timelinePan, 4=gallery, 5=timelineZoom, 6=loadDialog, 7=timelineV
+    private int scrollDragGrab;
+    private int loadTotalH;
+    private int loadMaxScroll;
+    private int galleryTotalH;
+    private int timelineLanesTotalH;
+    private int timelineLanesViewH;
+    private int timelineLanesTop;
     private int[] timelineLanes = new int[0];
-    private int timelineLaneHeight = 12;
+    private int timelineLaneHeight = TIMELINE_LANE_H;
     private double timelineScale;
     private int timelineSpan;
     private Shot dragShot;
@@ -156,6 +181,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private final ViewportController viewport = WorkspaceState.viewport(this, new ShotViewportAdapter());
     private final UiThemeDialog themeDialog = new UiThemeDialog();
     private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
+    private final ModalWindowFrame galleryWindow = new ModalWindowFrame("fwgal");
+    private final Set<String> collapsedSections = new HashSet<>();
+    private final Map<String, Float> secExpand = new HashMap<>();
+    private boolean suppressHot;
     private PointTarget selectedPoint = PointTarget.BURST;
     private boolean soloPointMode;
     private boolean showAllTrajectories = true;
@@ -241,7 +270,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean isTextEditing() {
-        return this.editKey != null || this.themeDialog.isEditingHex();
+        return this.editKey != null || this.themeDialog.isEditingHex() || this.viewport.isEditingSpeed();
     }
 
     @Override
@@ -305,6 +334,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             if (this.themeDialog.isOpen()) {
                 this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
+            if (!hasModalDialog() && !this.guideActive && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
+                drawHoverTooltip(graphics);
+            }
             if (this.guideActive) {
                 drawGuide(graphics);
             }
@@ -344,7 +376,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void hot(String id, int x, int y, int w, int h) {
-        this.hots.add(new Hot(id, x, y, w, h));
+        if (!this.suppressHot) {
+            this.hots.add(new Hot(id, x, y, w, h));
+        }
     }
 
     private boolean hover(int x, int y, int w, int h) {
@@ -465,6 +499,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             g.fill(0, fy, this.width, fy + 1, cfg.border());
             drawFooter(g, pad, fy + 2, this.width - pad * 2);
             dock.renderOverlay(g, this.font);
+            if (!hasModalDialog()) {
+                dock.applyCursor(g);
+            }
         }
     }
 
@@ -491,14 +528,20 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void drawLibrary(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.LIBRARY);
         this.libraryPanelX = x;
         this.libraryPanelW = w;
         Ui.dockPanel(g, x, y, w, h, true);
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "烟花库", true, true, shaded);
         int galW = 24;
         Ui.button(g, this.font, x + w - 2 - galW, y + 1, galW, 11, "图库",
                 hover(x + w - 2 - galW, y + 1, galW, 11), true, this.presetGalleryOpen);
         hot("fwgal:open", x + w - 2 - galW, y + 1, galW, 11);
+        if (shaded) {
+            this.presetListH = 0;
+            this.libraryScrollRect[2] = 0;
+            return;
+        }
         String category = this.categoryIndex <= 0 ? "全部" : FireworkRegistry.categories()[this.categoryIndex - 1];
         int catY = y + 15;
         int btn = 11;
@@ -520,59 +563,61 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             hot("fest:next", x + w - 3 - btn, festY, btn, 10);
             listY = festY + 12;
         }
-        int listH = h - (listY - y) - 2;
+        int listH = Math.max(0, h - (listY - y) - 2);
         this.presetListY = listY;
         this.presetListH = listH;
         int rowH = 22;
         int total = this.filtered.size() * rowH;
         this.presetMaxScroll = Math.max(0, total - listH);
-        if (this.presetScroll > this.presetMaxScroll) {
-            this.presetScroll = this.presetMaxScroll;
-        }
+        this.presetScrollState.setMax(this.presetMaxScroll);
+        this.presetScroll = this.presetScrollState.update();
         int thumbW = 30;
         int thumbH = 18;
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         int rowR = cfg.microRadius(rowH);
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.presetScroll;
         for (int i = 0; i < this.filtered.size(); i++) {
             FireworkPreset preset = this.filtered.get(i);
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hov = visible && hover(x + 1, ry, w - 6, rowH - 1);
+            boolean hov = visible && hover(x + 1, ry, w - 4 - sbW, rowH - 1);
             if (visible) {
                 float hovT = UiAnimator.hoverLevel("fwrow:" + i, hov);
                 if (hovT > 0.02f) {
-                    Ui.roundedFill(g, x + 2, ry, w - 7, rowH - 1, rowR, UiAnimator.withAlpha(cfg.rowHoverFill(), hovT));
+                    Ui.roundedFill(g, x + 2, ry, w - 5 - sbW, rowH - 1, rowR, UiAnimator.withAlpha(cfg.rowHoverFill(), hovT));
                 }
                 int tx = x + 3;
                 int ty = ry + 2;
                 PresetPreviewAtlas.drawFirework(g, preset, tx, ty, thumbW, thumbH);
-                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 11), tx + thumbW + 4, ry + 2, hov ? 0xFFFFFFFF : cfg.text());
-                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 11), tx + thumbW + 4, ry + 11, cfg.textDim());
-                hot("fw:" + i, x + 1, ry, w - 2, rowH - 1);
+                Ui.text(g, this.font, Ui.fit(this.font, preset.zh, w - thumbW - 10 - sbW), tx + thumbW + 4, ry + 2, hov ? 0xFFFFFFFF : cfg.text());
+                Ui.text(g, this.font, Ui.fit(this.font, preset.family.en, w - thumbW - 10 - sbW), tx + thumbW + 4, ry + 11, cfg.textDim());
+                hot("fw:" + i, x + 1, ry, w - 2 - sbW, rowH - 1);
                 hot("fwgal:preview:" + i, tx, ty, thumbW, thumbH);
             }
             ry += rowH;
         }
         g.disableScissor();
-        this.libraryScrollRect[0] = x + w - 5;
+        this.libraryScrollRect[0] = x + w - sbW - 2;
         this.libraryScrollRect[1] = listY;
-        this.libraryScrollRect[2] = 5;
+        this.libraryScrollRect[2] = sbW;
         this.libraryScrollRect[3] = listH;
-        drawScrollBar(g, x + w - 5, listY, 5, listH, this.presetScroll, this.presetMaxScroll, total);
+        Ui.verticalScrollBar(g, "fw:lib", this.libraryScrollRect[0], this.libraryScrollRect[1], this.libraryScrollRect[2], this.libraryScrollRect[3],
+                this.presetScroll, this.presetMaxScroll, total, this.mouseX, this.mouseY, this.scrollDrag == 1);
     }
 
     private void drawPresetGallery(GuiGraphicsExtractor g) {
         UiThemeConfig cfg = Ui.theme();
         float openT = UiAnimator.smooth("modal:fwgal", 1.0f, 20.0f, 0.0f);
-        int w = Math.min(476, this.width - 14);
-        int h = Math.min(276, this.height - 14);
-        int x = (this.width - w) / 2;
-        int y = (this.height - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
+        int[] b = this.galleryWindow.resolve(this.width, this.height);
+        this.galleryWindow.updateHover(this.mouseX, this.mouseY);
+        int x = b[0];
+        int y = b[1] + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
+        int w = b[2];
+        int h = b[3];
         Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
-        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.panelBgElevated(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "烟花预设图库 · 按住预览图可 3D 拖拽旋转（双击复位）", true);
+        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.modalBg(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "烟花预设图库 · 拖拽标题栏移动 / 拖边缘缩放 · 按住预览图 3D 旋转", true, true, false);
 
-        // Category filter tabs across the top
         String[] cats = FireworkRegistry.categories();
         int ty = y + 18;
         int tx = x + 6;
@@ -616,24 +661,28 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             gridY = fy + 14;
         }
 
-        int gridH = h - (gridY - y) - 6;
+        int gridH = Math.max(24, h - (gridY - y) - 6);
         this.presetGalleryY = gridY;
         this.presetGalleryH = gridH;
 
-        int cols = Math.max(2, Math.min(3, (w - 16) / 138));
-        int gap = 5;
-        int cardW = (w - 14 - gap * (cols - 1)) / cols;
-        int cardH = 98;
+        int sbW = Ui.SCROLLBAR_THICKNESS;
+        int[] grid = ModalWindowFrame.galleryGrid(w, this.width, sbW);
+        int cols = grid[0];
+        int cardW = grid[1];
+        int imgW = grid[2];
+        int imgH = grid[3];
+        int cardH = grid[4];
+        int gap = grid[5];
         int rows = (this.filtered.size() + cols - 1) / cols;
         int totalH = rows * (cardH + gap);
+        this.galleryTotalH = totalH;
         this.presetGalleryMaxScroll = Math.max(0, totalH - gridH);
-        if (this.presetGalleryScroll > this.presetGalleryMaxScroll) {
-            this.presetGalleryScroll = this.presetGalleryMaxScroll;
-        }
+        this.galleryScrollState.setMax(this.presetGalleryMaxScroll);
+        this.presetGalleryScroll = this.galleryScrollState.update();
 
         int cardR = cfg.cardRadius();
         InteractivePresetPreview.beginGalleryRender();
-        g.enableScissor(x + 4, gridY, x + w - 4, gridY + gridH);
+        g.enableScissor(x + 4, gridY, x + w - 4 - sbW, gridY + gridH);
         for (int i = 0; i < this.filtered.size(); i++) {
             FireworkPreset preset = this.filtered.get(i);
             int c = i % cols;
@@ -648,156 +697,359 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             Ui.roundedFrame(g, cx, cy, cardW, cardH, cardR,
                     Ui.lerpColor(cfg.panelBg(), cfg.panelBgElevated(), hovT),
                     Ui.lerpColor(cfg.border(), cfg.accent(), hovT));
-            int imgW = cardW - 8;
-            int imgH = 56;
             boolean imgHov = hover(cx + 4, cy + 4, imgW, imgH) && this.mouseY >= gridY && this.mouseY < gridY + gridH;
             InteractivePresetPreview.drawFirework(g, this.font, preset, i, cx + 4, cy + 4, imgW, imgH, imgHov);
-            Ui.text(g, this.font, Ui.fit(this.font, preset.zh, cardW - 8), cx + 4, cy + 63, cfg.text());
+            Ui.text(g, this.font, Ui.fit(this.font, preset.zh, cardW - 8), cx + 4, cy + imgH + 6, cfg.text());
             Ui.text(g, this.font, Ui.fit(this.font, preset.family.en + " · " + preset.category, cardW - 8),
-                    cx + 4, cy + 73, cfg.textDim());
+                    cx + 4, cy + imgH + 16, cfg.textDim());
             int bw = (cardW - 12) / 2;
-            int by = cy + 84;
-            Ui.button(g, this.font, cx + 4, by, bw, 11, "试放预览", hover(cx + 4, by, bw, 11), true);
-            Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+ 加入时间线", hover(cx + 8 + bw, by, bw, 11), true, true);
+            int by = cy + cardH - 14;
+            Ui.button(g, this.font, cx + 4, by, bw, 11, "试放", hover(cx + 4, by, bw, 11), true);
+            Ui.button(g, this.font, cx + 8 + bw, by, bw, 11, "+时间线", hover(cx + 8 + bw, by, bw, 11), true, true);
             hot("fwgal:spawn:" + i, cx + 4, by, bw, 11);
             hot("fwgal:add:" + i, cx + 8 + bw, by, bw, 11);
         }
         g.disableScissor();
-        drawScrollBar(g, x + w - 5, gridY, 3, gridH, this.presetGalleryScroll, this.presetGalleryMaxScroll, totalH);
+        this.galleryScrollRect[0] = x + w - sbW - 4;
+        this.galleryScrollRect[1] = gridY;
+        this.galleryScrollRect[2] = sbW;
+        this.galleryScrollRect[3] = gridH;
+        Ui.verticalScrollBar(g, "fw:gal", this.galleryScrollRect[0], this.galleryScrollRect[1], this.galleryScrollRect[2], this.galleryScrollRect[3],
+                this.presetGalleryScroll, this.presetGalleryMaxScroll, totalH, this.mouseX, this.mouseY, this.scrollDrag == 4);
+        this.galleryWindow.renderEdgeHighlight(g);
+        this.galleryWindow.applyCursor(g);
     }
 
     private void drawEditor(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.INSPECTOR);
         this.editorPanelX = x;
         this.editorPanelW = w;
         Ui.dockPanel(g, x, y, w, h, false);
         Shot shot = selectedShot();
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, shot == null ? "镜头参数" : "参数 · " + shot.preset().zh, true, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, shot == null ? "镜头参数" : "参数 · " + shot.preset().zh, true, true, shaded);
+        if (shaded) {
+            this.editorH = 0;
+            this.editorScrollRect[2] = 0;
+            return;
+        }
         int listY = y + 14;
-        int listH = h - 15;
+        int listH = Math.max(0, h - 15);
         this.editorY = listY;
         this.editorH = listH;
         if (shot == null) {
             Ui.text(g, this.font, "左侧点击烟花加入时间线", x + 6, listY + 4, cfg.textDim());
             this.editorMaxScroll = 0;
+            this.editorScrollRect[2] = 0;
             return;
         }
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         int innerX = x + 4;
-        int innerW = w - 10;
+        int innerW = Math.max(40, w - 10 - sbW);
         int labelW = Math.min(56, Math.max(40, innerW / 4));
-        boolean textShot = shot.preset().family == FireworkFamily.TEXT;
-        boolean colorOn = !shot.colorFrames.isEmpty();
-        int frames = shot.colorFrames.size();
-        int rows = 3 + (textShot ? 1 : 0) + 3 + 10 + 6 + 3 + 1 + frames + (colorOn && frames < 5 ? 1 : 0) + 1;
-        int contentHeight = rows * 12 + 8 * 11 + 10;
+        updateSectionAnimations();
+        int contentHeight = editorContentHeight(shot);
         this.editorMaxScroll = Math.max(0, contentHeight - listH);
-        if (this.editorScroll > this.editorMaxScroll) {
-            this.editorScroll = this.editorMaxScroll;
-        }
+        this.editorScrollState.setMax(this.editorMaxScroll);
+        this.editorScroll = this.editorScrollState.update();
         g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
         int ry = listY - this.editorScroll;
 
-        ry = section(g, innerX, ry, innerW, "烟花");
-        rowText(g, innerX, ry, innerW, labelW, "预设", shot.preset().zh);
-        ry += 12;
-        rowText(g, innerX, ry, innerW, labelW, "类型", shot.preset().family.zh + " / " + shot.preset().family.en);
-        ry += 12;
-        rowText(g, innerX, ry, innerW, labelW, "颜色", presetColorText(shot));
-        ry += 12;
-        if (textShot) {
-            boolean editingText = "TEXT".equals(this.editKey);
-            int tx = innerX + labelW;
-            int tw = innerW - labelW;
-            Ui.text(g, this.font, "文本", innerX, ry + 1, Ui.TEXT_DIM);
-            String display = editingText ? this.editBuffer : (shot.text.isBlank() ? shot.preset().defaultText : shot.text);
-            int cyc = 14;
-            drawValueBox(g, tx, ry, tw - cyc - 2, 11, "TEXT", display, 0);
-            hot("e:TEXT", tx, ry, tw - cyc - 2, 11);
-            Ui.button(g, this.font, tx + tw - cyc, ry, cyc, 11, "例", hover(tx + tw - cyc, ry, cyc, 11) && inEditor(), true);
-            hot("act:textcycle", tx + tw - cyc, ry, cyc, 11);
-            ry += 12;
+        boolean textShot = shot.preset().family == FireworkFamily.TEXT;
+        boolean colorOn = !shot.colorFrames.isEmpty();
+
+        ry = section(g, innerX, ry, innerW, "烟花", "fw", false);
+        float fwExp = secExpandT("fw");
+        int fwVisH = Math.round(((3 + (textShot ? 1 : 0)) * 12) * fwExp);
+        if (fwVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + fwVisH);
+            if (clipBot > clipTop) {
+                boolean clip = fwExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("fw");
+                int cy = ry;
+                rowText(g, innerX, cy, innerW, labelW, "预设", shot.preset().zh);
+                cy += 12;
+                rowText(g, innerX, cy, innerW, labelW, "类型", shot.preset().family.zh + " / " + shot.preset().family.en);
+                cy += 12;
+                rowText(g, innerX, cy, innerW, labelW, "颜色", presetColorText(shot));
+                cy += 12;
+                if (textShot) {
+                    boolean editingText = "TEXT".equals(this.editKey);
+                    int tx = innerX + labelW;
+                    int tw = innerW - labelW;
+                    if (inEditorView(cy)) {
+                        Ui.text(g, this.font, "文本", innerX, cy + 1, Ui.TEXT_DIM);
+                        String display = editingText ? this.editBuffer : (shot.text.isBlank() ? shot.preset().defaultText : shot.text);
+                        int cyc = 14;
+                        drawValueBox(g, tx, cy, tw - cyc - 2, 11, "TEXT", display, 0);
+                        hot("e:TEXT", tx, cy, tw - cyc - 2, 11);
+                        Ui.button(g, this.font, tx + tw - cyc, cy, cyc, 11, "例", hover(tx + tw - cyc, cy, cyc, 11) && inEditor() && !this.suppressHot, true);
+                        hot("act:textcycle", tx + tw - cyc, cy, cyc, 11);
+                    }
+                }
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += fwVisH;
         }
 
-        ry = section(g, innerX, ry, innerW, "时间");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "时间", "TIME", Ui.fmt(shot.time / 20.0, 1) + "s");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "时长", "DURATION", shot.duration > 0 ? Ui.fmt(shot.duration / 20.0, 1) + "s" : "自动");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "尺寸", "SCALE", Ui.fmt(shot.scale, 2));
+        ry = section(g, innerX, ry, innerW, "时间", "time", false);
+        float timeExp = secExpandT("time");
+        int timeVisH = Math.round((3 * 12) * timeExp);
+        if (timeVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + timeVisH);
+            if (clipBot > clipTop) {
+                boolean clip = timeExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("time");
+                int cy = ry;
+                cy = valueRow(g, innerX, cy, innerW, labelW, "时间", "TIME", Ui.fmt(shot.time / 20.0, 1) + "s");
+                cy = valueRow(g, innerX, cy, innerW, labelW, "时长", "DURATION", shot.duration > 0 ? Ui.fmt(shot.duration / 20.0, 1) + "s" : "自动");
+                valueRow(g, innerX, cy, innerW, labelW, "尺寸", "SCALE", Ui.fmt(shot.scale, 2));
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += timeVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "爆炸位置");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 X", "X", Ui.fmt(shot.offX, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 Y", "Y", Ui.fmt(shot.offY, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "爆炸 Z", "Z", Ui.fmt(shot.offZ, 1));
+        ry = section(g, innerX, ry, innerW, "爆炸位置", "burst", false);
+        float burstExp = secExpandT("burst");
+        int burstVisH = Math.round((3 * 12) * burstExp);
+        if (burstVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + burstVisH);
+            if (clipBot > clipTop) {
+                boolean clip = burstExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("burst");
+                int cy = ry;
+                cy = valueRow(g, innerX, cy, innerW, labelW, "爆炸 X", "X", Ui.fmt(shot.offX, 1));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "爆炸 Y", "Y", Ui.fmt(shot.offY, 1));
+                valueRow(g, innerX, cy, innerW, labelW, "爆炸 Z", "Z", Ui.fmt(shot.offZ, 1));
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += burstVisH;
+        }
 
-        ry = section(g, innerX, ry, innerW, "发射位置" + (shot.customLaunch ? " (自定义)" : " (贴地)"));
-        double[] lpOff = resolvedLaunchOffset(shot);
-        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 X", "LX", Ui.fmt(lpOff[0], 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 Y", "LY", Ui.fmt(lpOff[1], 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "发射 Z", "LZ", Ui.fmt(lpOff[2], 1));
+        ry = section(g, innerX, ry, innerW, "发射位置" + (shot.customLaunch ? " (自定义)" : " (贴地)"), "launch", false);
+        float launchExp = secExpandT("launch");
+        float spreadExp = secExpandT("launch.spread");
+        int spreadVisH = Math.round((3 * 12) * spreadExp);
+        int launchFullH = 4 * 12 + 11 + spreadVisH;
+        int launchVisH = Math.round(launchFullH * launchExp);
+        if (launchVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + launchVisH);
+            if (clipBot > clipTop) {
+                boolean clip = launchExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("launch");
+                int cy = ry;
+                double[] lpOff = resolvedLaunchOffset(shot);
+                cy = valueRow(g, innerX, cy, innerW, labelW, "发射 X", "LX", Ui.fmt(lpOff[0], 1));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "发射 Y", "LY", Ui.fmt(lpOff[1], 1));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "发射 Z", "LZ", Ui.fmt(lpOff[2], 1));
+                if (inEditorView(cy)) {
+                    boolean rstHov = hover(innerX, cy, innerW, 11) && inEditor() && !this.suppressHot;
+                    Ui.button(g, this.font, innerX, cy, innerW, 11, "重置发射到地面", rstHov, shot.customLaunch);
+                    if (shot.customLaunch) {
+                        hot("act:resetlaunch", innerX, cy, innerW, 11);
+                    }
+                }
+                cy += 12;
+                cy = section(g, innerX, cy, innerW, "随机散布", "launch.spread", true);
+                if (spreadVisH > 0) {
+                    int subClipTop = Math.max(clipTop, cy);
+                    int subClipBot = Math.min(clipBot, cy + spreadVisH);
+                    if (subClipBot > subClipTop) {
+                        boolean subClip = spreadExp < 0.995f;
+                        if (subClip) g.enableScissor(x + 1, subClipTop, x + w - 1, subClipBot);
+                        boolean prevSub = this.suppressHot;
+                        this.suppressHot = prevSub || isSecCollapsed("launch.spread");
+                        int subX = innerX + 5;
+                        int subW = Math.max(30, innerW - 5);
+                        int subLw = Math.max(30, labelW - 5);
+                        int sy = cy;
+                        sy = valueRow(g, subX, sy, subW, subLw, "随机 X", "JX", Ui.fmt(shot.spreadX, 1));
+                        sy = valueRow(g, subX, sy, subW, subLw, "随机 Y", "JY", Ui.fmt(shot.spreadY, 1));
+                        valueRow(g, subX, sy, subW, subLw, "随机 Z", "JZ", Ui.fmt(shot.spreadZ, 1));
+                        this.suppressHot = prevSub;
+                        if (subClip) g.disableScissor();
+                    }
+                }
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += launchVisH;
+        }
+
+        ry = section(g, innerX, ry, innerW, "物理效果", "phys", false);
+        float physExp = secExpandT("phys");
+        int physVisH = Math.round((6 * 12) * physExp);
+        if (physVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + physVisH);
+            if (clipBot > clipTop) {
+                boolean clip = physExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("phys");
+                int cy = ry;
+                cy = valueRow(g, innerX, cy, innerW, labelW, "重力", "GRAV", Ui.fmt(shot.effects.gravity, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "闪烁", "TWINKLE", Ui.fmt(shot.effects.twinkle, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "尾焰", "TRAIL", Ui.fmt(shot.effects.trail, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "碎屑", "DEBRIS", Ui.fmt(shot.effects.debris, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "烟尘", "SMOKE", Ui.fmt(shot.effects.smoke, 2));
+                valueRow(g, innerX, cy, innerW, labelW, "金粉", "GLITTER", Ui.fmt(shot.effects.glitter, 2));
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += physVisH;
+        }
+
+        ry = section(g, innerX, ry, innerW, "开关", "flags", false);
+        float flagsExp = secExpandT("flags");
+        int flagsVisH = Math.round((3 * 12) * flagsExp);
+        if (flagsVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + flagsVisH);
+            if (clipBot > clipTop) {
+                boolean clip = flagsExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("flags");
+                int cy = ry;
+                cy = toggleRow(g, innerX, cy, innerW, "升空尾迹", shot.launch, "tgl:launch");
+                cy = toggleRow(g, innerX, cy, innerW, "爆炸音效", shot.sound, "tgl:sound");
+                toggleRow(g, innerX, cy, innerW, "启用该发", shot.enabled, "tgl:enabled");
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += flagsVisH;
+        }
+
+        ry = section(g, innerX, ry, innerW, "颜色", "color", false);
+        float colorExp = secExpandT("color");
+        float framesExp = secExpandT("color.frames");
+        int frameCount = shot.colorFrames.size();
+        int framesVisH = colorOn ? Math.round(((frameCount + (frameCount < 5 ? 1 : 0)) * 12) * framesExp) : 0;
+        int colorFullH = 12 + (colorOn ? (11 + framesVisH) : 0);
+        int colorVisH = Math.round(colorFullH * colorExp);
+        if (colorVisH > 0) {
+            int clipTop = Math.max(listY, ry);
+            int clipBot = Math.min(listY + listH, ry + colorVisH);
+            if (clipBot > clipTop) {
+                boolean clip = colorExp < 0.995f;
+                if (clip) g.enableScissor(x + 1, clipTop, x + w - 1, clipBot);
+                boolean prevSup = this.suppressHot;
+                this.suppressHot = prevSup || isSecCollapsed("color");
+                int cy = ry;
+                cy = toggleRow(g, innerX, cy, innerW, "自定义颜色", colorOn, "tgl:color");
+                if (colorOn) {
+                    cy = section(g, innerX, cy, innerW, "过渡帧列表 (" + frameCount + ")", "color.frames", true);
+                    if (framesVisH > 0) {
+                        int subClipTop = Math.max(clipTop, cy);
+                        int subClipBot = Math.min(clipBot, cy + framesVisH);
+                        if (subClipBot > subClipTop) {
+                            boolean subClip = framesExp < 0.995f;
+                            if (subClip) g.enableScissor(x + 1, subClipTop, x + w - 1, subClipBot);
+                            boolean prevSub = this.suppressHot;
+                            this.suppressHot = prevSub || isSecCollapsed("color.frames");
+                            int subX = innerX + 5;
+                            int subW = Math.max(30, innerW - 5);
+                            int fy = cy;
+                            for (int i = 0; i < shot.colorFrames.size(); i++) {
+                                ColorFrame frame = shot.colorFrames.get(i);
+                                if (inEditorView(fy)) {
+                                    Ui.text(g, this.font, "帧" + (i + 1), subX, fy + 1, Ui.TEXT_DIM);
+                                    int bx = subX + 22;
+                                    int sw = 14;
+                                    Ui.swatch(g, bx, fy, sw, 10, frame.rgb, false);
+                                    hot("cp:open:" + i, bx, fy, sw, 10);
+                                    int minusX = bx + sw + 3;
+                                    int plusX = minusX + 13;
+                                    Ui.button(g, this.font, minusX, fy, 10, 10, "-", hover(minusX, fy, 10, 10) && inEditor() && !this.suppressHot, true);
+                                    Ui.button(g, this.font, plusX, fy, 10, 10, "+", hover(plusX, fy, 10, 10) && inEditor() && !this.suppressHot, true);
+                                    hot("cp:at:-1:" + i, minusX, fy, 10, 10);
+                                    hot("cp:at:1:" + i, plusX, fy, 10, 10);
+                                    Ui.text(g, this.font, Math.round(frame.at * 100) + "%", plusX + 13, fy + 1, Ui.TEXT);
+                                    int delX = subX + subW - 10;
+                                    Ui.button(g, this.font, delX, fy, 10, 10, "x", hover(delX, fy, 10, 10) && inEditor() && !this.suppressHot, true);
+                                    hot("cp:del:" + i, delX, fy, 10, 10);
+                                }
+                                fy += 12;
+                            }
+                            if (shot.colorFrames.size() < 5 && inEditorView(fy)) {
+                                boolean hov = hover(subX, fy, 70, 11) && inEditor() && !this.suppressHot;
+                                Ui.button(g, this.font, subX, fy, 70, 11, "添加过渡帧", hov, true);
+                                hot("cp:add", subX, fy, 70, 11);
+                            }
+                            this.suppressHot = prevSub;
+                            if (subClip) g.disableScissor();
+                        }
+                    }
+                }
+                this.suppressHot = prevSup;
+                if (clip) g.disableScissor();
+            }
+            ry += colorVisH;
+        }
+
         if (inEditorView(ry)) {
-            boolean rstHov = hover(innerX, ry, innerW, 11) && inEditor();
-            Ui.button(g, this.font, innerX, ry, innerW, 11, "重置发射到地面", rstHov, shot.customLaunch);
-            if (shot.customLaunch) {
-                hot("act:resetlaunch", innerX, ry, innerW, 11);
-            }
+            boolean hov = hover(innerX, ry, innerW, 12) && inEditor();
+            Ui.button(g, this.font, innerX, ry, innerW, 12, "预览这一发", hov, true);
+            hot("act:preview", innerX, ry, innerW, 12);
         }
-        ry += 12;
-        ry = valueRow(g, innerX, ry, innerW, labelW, "随机 X", "JX", Ui.fmt(shot.spreadX, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "随机 Y", "JY", Ui.fmt(shot.spreadY, 1));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "随机 Z", "JZ", Ui.fmt(shot.spreadZ, 1));
-
-        ry = section(g, innerX, ry, innerW, "物理效果");
-        ry = valueRow(g, innerX, ry, innerW, labelW, "重力", "GRAV", Ui.fmt(shot.effects.gravity, 2));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "闪烁", "TWINKLE", Ui.fmt(shot.effects.twinkle, 2));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "尾焰", "TRAIL", Ui.fmt(shot.effects.trail, 2));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "碎屑", "DEBRIS", Ui.fmt(shot.effects.debris, 2));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "烟尘", "SMOKE", Ui.fmt(shot.effects.smoke, 2));
-        ry = valueRow(g, innerX, ry, innerW, labelW, "金粉", "GLITTER", Ui.fmt(shot.effects.glitter, 2));
-
-        ry = section(g, innerX, ry, innerW, "开关");
-        ry = toggleRow(g, innerX, ry, innerW, "升空尾迹", shot.launch, "tgl:launch");
-        ry = toggleRow(g, innerX, ry, innerW, "爆炸音效", shot.sound, "tgl:sound");
-        ry = toggleRow(g, innerX, ry, innerW, "启用该发", shot.enabled, "tgl:enabled");
-
-        ry = section(g, innerX, ry, innerW, "颜色");
-        ry = toggleRow(g, innerX, ry, innerW, "自定义颜色", colorOn, "tgl:color");
-        if (colorOn) {
-            for (int i = 0; i < shot.colorFrames.size(); i++) {
-                ColorFrame frame = shot.colorFrames.get(i);
-                Ui.text(g, this.font, "帧" + (i + 1), innerX, ry + 1, Ui.TEXT_DIM);
-                int bx = innerX + 22;
-                int sw = 14;
-                g.fill(bx, ry, bx + sw, ry + 10, 0xFF000000 | frame.rgb);
-                g.fill(bx, ry, bx + sw, ry + 1, 0x55FFFFFF);
-                hot("cp:open:" + i, bx, ry, sw, 10);
-                int minusX = bx + sw + 3;
-                int plusX = minusX + 13;
-                Ui.button(g, this.font, minusX, ry, 10, 10, "-", hover(minusX, ry, 10, 10) && inEditor(), true);
-                Ui.button(g, this.font, plusX, ry, 10, 10, "+", hover(plusX, ry, 10, 10) && inEditor(), true);
-                hot("cp:at:-1:" + i, minusX, ry, 10, 10);
-                hot("cp:at:1:" + i, plusX, ry, 10, 10);
-                Ui.text(g, this.font, Math.round(frame.at * 100) + "%", plusX + 13, ry + 1, Ui.TEXT);
-                int delX = innerX + innerW - 10;
-                Ui.button(g, this.font, delX, ry, 10, 10, "x", hover(delX, ry, 10, 10) && inEditor(), true);
-                hot("cp:del:" + i, delX, ry, 10, 10);
-                ry += 12;
-            }
-            if (shot.colorFrames.size() < 5) {
-                boolean hov = hover(innerX, ry, 70, 11) && inEditor();
-                Ui.button(g, this.font, innerX, ry, 70, 11, "添加过渡帧", hov, true);
-                hot("cp:add", innerX, ry, 70, 11);
-                ry += 12;
-            }
-        }
-
-        boolean hov = hover(innerX, ry, innerW, 12);
-        Ui.button(g, this.font, innerX, ry, innerW, 12, "预览这一发", hov, true);
-        hot("act:preview", innerX, ry, innerW, 12);
         g.disableScissor();
-        this.editorScrollRect[0] = x + w - 6;
+        this.editorScrollRect[0] = x + w - sbW - 2;
         this.editorScrollRect[1] = listY;
-        this.editorScrollRect[2] = 6;
+        this.editorScrollRect[2] = sbW;
         this.editorScrollRect[3] = listH;
-        drawScrollBar(g, x + w - 6, listY, 6, listH, this.editorScroll, this.editorMaxScroll, contentHeight);
+        Ui.verticalScrollBar(g, "fw:ed", this.editorScrollRect[0], this.editorScrollRect[1], this.editorScrollRect[2], this.editorScrollRect[3],
+                this.editorScroll, this.editorMaxScroll, contentHeight, this.mouseX, this.mouseY, this.scrollDrag == 2);
+    }
+
+    private boolean isSecCollapsed(String key) {
+        return this.collapsedSections.contains(key);
+    }
+
+    private float secExpandT(String key) {
+        return this.secExpand.getOrDefault(key, isSecCollapsed(key) ? 0.0f : 1.0f);
+    }
+
+    private void updateSectionAnimations() {
+        String[] keys = {"fw", "time", "burst", "launch", "launch.spread", "phys", "flags", "color", "color.frames"};
+        for (String key : keys) {
+            float target = isSecCollapsed(key) ? 0.0f : 1.0f;
+            float val = UiAnimator.smooth("sec:fw:" + key, target, 18.0f, target);
+            this.secExpand.put(key, val);
+        }
+    }
+
+    private int editorContentHeight(Shot shot) {
+        boolean textShot = shot.preset().family == FireworkFamily.TEXT;
+        boolean colorOn = !shot.colorFrames.isEmpty();
+        int frames = shot.colorFrames.size();
+        int h = 7 * 11 + 14; // 7 primary headers + bottom preview button
+        h += Math.round(((3 + (textShot ? 1 : 0)) * 12) * secExpandT("fw"));
+        h += Math.round((3 * 12) * secExpandT("time"));
+        h += Math.round((3 * 12) * secExpandT("burst"));
+        int launchFull = 4 * 12 + 11 + Math.round((3 * 12) * secExpandT("launch.spread"));
+        h += Math.round(launchFull * secExpandT("launch"));
+        h += Math.round((6 * 12) * secExpandT("phys"));
+        h += Math.round((3 * 12) * secExpandT("flags"));
+        int framesH = colorOn ? Math.round(((frames + (frames < 5 ? 1 : 0)) * 12) * secExpandT("color.frames")) : 0;
+        int colorFull = 12 + (colorOn ? (11 + framesH) : 0);
+        h += Math.round(colorFull * secExpandT("color"));
+        return h;
     }
 
     private String presetColorText(Shot shot) {
@@ -817,15 +1069,18 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void drawTimeline(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         UiThemeConfig cfg = Ui.theme();
+        boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.TIMELINE);
         this.timelineX = x;
         this.timelineY = y;
         this.timelineW = w;
         this.timelineH = h;
         Ui.dockPanel(g, x, y, w, h, false);
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "时间线", false, true);
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 12, "时间线", false, true, shaded);
         int zoomX = Math.max(x + 44, x + w - 62);
+        int sliderW = (!shaded && w >= 200) ? Math.min(64, Math.max(36, w / 9)) : 0;
+        int zoomSliderX = sliderW > 0 ? (zoomX - sliderW - 6) : zoomX;
         int dupX = x + 46;
-        if (dupX + 52 <= zoomX - 2) {
+        if (dupX + 52 <= zoomSliderX - 2) {
             Ui.button(g, this.font, dupX, y + 1, 24, 11, "复制", hover(dupX, y + 1, 24, 11), selectedShot() != null);
             Ui.button(g, this.font, dupX + 26, y + 1, 24, 11, "删除", hover(dupX + 26, y + 1, 24, 11), selectedShot() != null);
             if (selectedShot() != null) {
@@ -834,7 +1089,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
         }
         int stashX = dupX + 54;
-        if (stashX + 90 <= zoomX - 2) {
+        if (stashX + 90 <= zoomSliderX - 2) {
             Ui.button(g, this.font, stashX, y + 1, 28, 11, "预览", hover(stashX, y + 1, 28, 11), true);
             Ui.button(g, this.font, stashX + 30, y + 1, 28, 11, "暂存", hover(stashX + 30, y + 1, 28, 11), true);
             Ui.button(g, this.font, stashX + 60, y + 1, 28, 11, "恢复", hover(stashX + 60, y + 1, 28, 11),
@@ -847,34 +1102,71 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         Ui.button(g, this.font, zoomX + 46, y + 1, 12, 11, "+", hover(zoomX + 46, y + 1, 12, 11), true);
         hot("tl:zoomout", zoomX, y + 1, 12, 11);
         hot("tl:zoomin", zoomX + 46, y + 1, 12, 11);
-        int end = timelineEnd();
-        int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
-        span = Math.max(40, span);
+        int end = timelineContentEnd();
+        int span = effectiveTimelineSpan(end);
         this.timelineOffset = clamp(this.timelineOffset, 0, Math.max(0, end - span));
         String spanTxt = Ui.fmt(span / 20.0, 1) + "s";
         Ui.text(g, this.font, spanTxt, zoomX + 12 + (34 - Ui.textWidth(this.font, spanTxt)) / 2, y + 3, cfg.textDim());
 
+        if (shaded) {
+            this.timelineTrackW = 0;
+            this.timelineTrackH = 0;
+            this.timelineLanesViewH = 0;
+            this.timelineScrollRect[2] = 0;
+            this.timelineVScrollRect[2] = 0;
+            this.timelineZoomSliderRect[2] = 0;
+            return;
+        }
+
+        if (sliderW > 0) {
+            double norm = timelineZoomToNorm(span, end);
+            int sy = y + 3;
+            int sh = 7;
+            this.timelineZoomSliderRect[0] = zoomSliderX;
+            this.timelineZoomSliderRect[1] = y + 1;
+            this.timelineZoomSliderRect[2] = sliderW;
+            this.timelineZoomSliderRect[3] = 11;
+            boolean zHov = hover(zoomSliderX - 1, y + 1, sliderW + 2, 11) || this.scrollDrag == 5;
+            int tr = cfg.controlRadius(sh);
+            Ui.roundedFrame(g, zoomSliderX, sy, sliderW, sh, tr, cfg.inputBg(false), zHov ? cfg.accent2() : cfg.border());
+            int fillW = Math.max(2, (int) Math.round((sliderW - 2) * norm));
+            Ui.roundedFill(g, zoomSliderX + 1, sy + 1, fillW, sh - 2, cfg.innerRadius(tr), cfg.accent());
+            int knobX = zoomSliderX + 1 + Math.max(0, Math.min(sliderW - 5, (int) Math.round((sliderW - 5) * norm)));
+            Ui.roundedFill(g, knobX, sy - 1, 4, sh + 2, Math.min(2, cfg.panelRadius()), 0xFFF2F6FF);
+        } else {
+            this.timelineZoomSliderRect[2] = 0;
+        }
+
         Shot selInfo = selectedShot();
         if (selInfo != null) {
             int infoX = stashX + 94;
-            int infoW = zoomX - infoX - 6;
+            int infoW = zoomSliderX - infoX - 6;
             if (infoW > 40) {
                 String infoText = selInfo.preset().zh + " · " + Ui.fmt(selInfo.effectiveDuration() / 20.0, 1) + "s";
                 Ui.text(g, this.font, Ui.fit(this.font, infoText, infoW), infoX, y + 3, cfg.textDim());
             }
         }
 
+        int hBarH = Ui.SCROLLBAR_THICKNESS;
+        int vBarW = Ui.SCROLLBAR_THICKNESS;
         int trackX = x + 4;
-        int trackW = w - 8;
-        int trackY = y + 15;
-        int trackH = Math.max(18, h - 20);
+        int trackW = Math.max(20, w - 8 - vBarW - 3);
+        int trackY = y + 14;
+        int barY = y + h - hBarH - 2;
+        int trackH = Math.max(22, barY - trackY - 2);
+        int lanesTop = trackY + TIMELINE_RULER_H;
+        int lanesViewH = Math.max(8, trackH - TIMELINE_RULER_H);
         this.timelineTrackX = trackX;
         this.timelineTrackY = trackY;
         this.timelineTrackW = trackW;
+        this.timelineTrackH = trackH;
+        this.timelineLanesTop = lanesTop;
+        this.timelineLanesViewH = lanesViewH;
         this.timelineScale = trackW / (double) Math.max(1, span);
         Ui.roundedFill(g, trackX, trackY, trackW, trackH, cfg.microRadius(trackH), cfg.inputBg(false));
-        g.enableScissor(trackX, trackY, trackX + trackW, trackY + trackH);
 
+        // Sticky time ruler at top of track
+        g.enableScissor(trackX, trackY, trackX + trackW, lanesTop);
         int step = 20;
         if (this.timelineScale * step < 6) {
             step = 100;
@@ -886,70 +1178,137 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 continue;
             }
             boolean major = tick % (step * 5) == 0;
-            g.fill(tx, trackY, tx + 1, trackY + (major ? 6 : 3), major ? 0xFF6E7E9E : 0xFF3A4560);
+            g.fill(tx, trackY, tx + 1, trackY + (major ? 7 : 4), major ? 0xFF6E7E9E : 0xFF3A4560);
             if (major && tx + 18 < trackX + trackW) {
-                Ui.text(g, this.font, (tick / 20) + "s", tx + 2, trackY + 1, Ui.TEXT_DIM);
+                Ui.text(g, this.font, (tick / 20) + "s", tx + 2, trackY + 1, cfg.textDim());
             }
         }
+        g.fill(trackX, lanesTop - 1, trackX + trackW, lanesTop, cfg.border());
+        g.disableScissor();
+
         computeTimelineLanes();
         int laneCount = 1;
         for (int lane : this.timelineLanes) {
             laneCount = Math.max(laneCount, lane + 1);
         }
-        int lanesTop = trackY + 9;
-        int lanesH = Math.max(8, trackH - 9);
-        int laneH = Math.max(4, lanesH / Math.max(1, laneCount));
-        this.timelineLaneHeight = laneH;
-        int clipH = Math.max(4, laneH - 2);
-        int clipR = cfg.microRadius(clipH);
+        this.timelineLaneHeight = TIMELINE_LANE_H;
+        int totalLanesH = laneCount * TIMELINE_LANE_H + 4;
+        this.timelineLanesTotalH = totalLanesH;
+        this.timelineVScrollState.setMax(Math.max(0, totalLanesH - lanesViewH));
+        int vScroll = this.timelineVScrollState.update();
+
+        // Scrollable lanes region (wheel vertical only, bottom bar horizontal pan only)
+        g.enableScissor(trackX, lanesTop, trackX + trackW, lanesTop + lanesViewH);
+        int sepCol = (0x24 << 24) | (cfg.active().borderRgb & 0xFFFFFF);
+        for (int l = 1; l <= laneCount; l++) {
+            int ly = lanesTop + 1 + l * TIMELINE_LANE_H - vScroll;
+            if (ly >= lanesTop && ly < lanesTop + lanesViewH) {
+                g.fill(trackX, ly, trackX + trackW, ly + 1, sepCol);
+            }
+        }
+
+        int clipR = cfg.controlRadius(TIMELINE_CLIP_H);
+        boolean requestEdgeResize = false;
         for (int i = 0; i < this.show.shots.size(); i++) {
             Shot shot = this.show.shots.get(i);
             FireworkPreset preset = shot.preset();
-            int color = preset == null ? 0xFFFFFF : preset.color1;
+            int rgb = preset == null ? 0x8AB4F8 : (preset.color1 & 0xFFFFFF);
             int cx = trackX + (int) ((shot.time - this.timelineOffset) * this.timelineScale);
-            int cw = Math.max(6, (int) (shot.effectiveDuration() * this.timelineScale));
+            int cw = Math.max(8, (int) (shot.effectiveDuration() * this.timelineScale));
             int lane = i < this.timelineLanes.length ? this.timelineLanes[i] : 0;
-            int clipY = lanesTop + lane * laneH;
+            int clipY = lanesTop + 2 + lane * TIMELINE_LANE_H - vScroll;
+            if (clipY + TIMELINE_CLIP_H <= lanesTop || clipY >= lanesTop + lanesViewH
+                    || cx + cw <= trackX || cx >= trackX + trackW) {
+                continue;
+            }
             boolean selected = i == this.selectedShot;
-            int fill = 0xFF000000 | darken(color, 0.42);
-            Ui.roundedFrame(g, cx, clipY, cw, clipH, clipR, fill, selected ? 0xFFFFFFFF : 0xFF3A4560);
-            if (selected && cw > 4) {
-                g.fill(cx + Math.min(1, clipR), clipY, cx + cw - Math.min(1, clipR), clipY + 1, Ui.ACCENT2);
+            boolean clipHov = hover(cx, clipY, cw, TIMELINE_CLIP_H)
+                    && this.mouseX >= trackX && this.mouseX < trackX + trackW
+                    && this.mouseY >= lanesTop && this.mouseY < lanesTop + lanesViewH;
+            float hovT = UiAnimator.hoverLevel("tlclip:" + i, clipHov);
+            int baseRgb = UiThemeConfig.mixRgb(cfg.active().elevatedSurfaceRgb, rgb, selected ? 0.42 : (0.26 + 0.10 * hovT));
+            int fill = ((selected ? 0xF2 : 0xDC) << 24) | baseRgb;
+            int border = selected
+                    ? cfg.accent2()
+                    : ((Math.round(0x88 + 0x55 * hovT) << 24) | UiThemeConfig.mixRgb(cfg.active().borderRgb, rgb, 0.45));
+            Ui.roundedFrame(g, cx, clipY, cw, TIMELINE_CLIP_H, clipR, fill, border);
+            if (cw >= 10) {
+                Ui.roundedFill(g, cx + 2, clipY + 2, 2, TIMELINE_CLIP_H - 4, Math.min(1, clipR), 0xFF000000 | rgb);
             }
-            if (cw > 40 && clipH >= 9) {
-                String label = "时长 " + Ui.fmt(shot.effectiveDuration() / 20.0, 1) + "s " + preset.zh;
-                Ui.text(g, this.font, Ui.fit(this.font, label, cw - 4), cx + 2, clipY + (clipH - Ui.lineHeight(this.font)) / 2, 0xFFF2F5FF);
+            if (cw >= 14) {
+                boolean edgeHov = clipHov && this.mouseX >= cx + cw - 6;
+                if (edgeHov) {
+                    requestEdgeResize = true;
+                }
+                g.fill(cx + cw - 4, clipY + 3, cx + cw - 3, clipY + TIMELINE_CLIP_H - 3,
+                        (selected || edgeHov) ? 0xCCFFFFFF : 0x44FFFFFF);
             }
-            g.fill(cx + cw - 2, clipY, cx + cw, clipY + clipH, selected ? 0xFFFFFFFF : 0x66FFFFFF);
+            String name = preset != null ? preset.zh : shot.presetId;
+            String label = cw >= 84 ? (name + " · " + Ui.fmt(shot.effectiveDuration() / 20.0, 1) + "s") : name;
+            int tx = cx + (cw >= 10 ? 6 : 2);
+            int availTextW = Math.max(0, cw - (tx - cx) - (cw >= 14 ? 6 : 2));
+            if (availTextW >= 8) {
+                Ui.text(g, this.font, Ui.fit(this.font, label, availTextW), tx,
+                        clipY + Math.max(1, (TIMELINE_CLIP_H - Ui.lineHeight(this.font)) / 2),
+                        selected ? 0xFFFFFFFF : cfg.text());
+            }
         }
         int head = ShowRunner.isPlaying() ? ShowRunner.age() : (selectedShot() == null ? 0 : selectedShot().time);
         int hx = trackX + (int) ((head - this.timelineOffset) * this.timelineScale);
-        g.fill(hx, trackY, hx + 1, trackY + trackH, 0xFFFF6688);
-        g.disableScissor();
-        this.timelineScrollRect[0] = trackX;
-        this.timelineScrollRect[1] = y + h - 6;
-        this.timelineScrollRect[2] = trackW;
-        this.timelineScrollRect[3] = 4;
-        if (end > span) {
-            int barY = y + h - 6;
-            int sr = Math.min(1, cfg.microRadius(4));
-            Ui.roundedFill(g, trackX, barY, trackW, 4, sr, 0x66000000);
-            int thumbW = Math.max(14, (int) ((long) trackW * span / end));
-            int barX = trackX + (int) ((long) (trackW - thumbW) * this.timelineOffset / Math.max(1, end - span));
-            Ui.roundedFill(g, barX, barY, thumbW, 4, sr, 0xFF8FA6C8);
+        if (hx >= trackX && hx <= trackX + trackW) {
+            g.fill(hx, lanesTop, hx + 1, lanesTop + lanesViewH, 0xFFFF6688);
         }
+        g.disableScissor();
+        if (requestEdgeResize && !hasModalDialog() && !WorkspaceState.dockLayout().isInteracting()) {
+            Ui.requestResizeCursor(g, Ui.EDGE_E, false);
+        }
+
+        this.timelineVScrollRect[0] = trackX + trackW + 3;
+        this.timelineVScrollRect[1] = lanesTop;
+        this.timelineVScrollRect[2] = vBarW;
+        this.timelineVScrollRect[3] = lanesViewH;
+        Ui.verticalScrollBar(g, "fw:tlv", this.timelineVScrollRect[0], this.timelineVScrollRect[1],
+                this.timelineVScrollRect[2], this.timelineVScrollRect[3],
+                vScroll, this.timelineVScrollState.max(), totalLanesH, this.mouseX, this.mouseY, this.scrollDrag == 7);
+
+        this.timelineScrollRect[0] = trackX;
+        this.timelineScrollRect[1] = barY;
+        this.timelineScrollRect[2] = trackW;
+        this.timelineScrollRect[3] = hBarH;
+        Ui.horizontalScrollBar(g, "fw:tlpan", trackX, barY, trackW, hBarH,
+                this.timelineOffset, Math.max(0, end - span), end, this.mouseX, this.mouseY, this.scrollDrag == 3);
     }
 
-    private int timelineEnd() {
+    private static double timelineZoomToNorm(int span, int maxSpan) {
+        if (maxSpan <= TIMELINE_MIN_SPAN) {
+            return 1.0;
+        }
+        double clamped = Math.max(TIMELINE_MIN_SPAN, Math.min(maxSpan, span));
+        double t = Math.log((double) maxSpan / clamped) / Math.log((double) maxSpan / TIMELINE_MIN_SPAN);
+        return Math.max(0.0, Math.min(1.0, t));
+    }
+
+    private int timelineContentEnd() {
         int max = 200;
         for (Shot shot : this.show.shots) {
             max = Math.max(max, shot.time + shot.effectiveDuration());
         }
         max = Math.max(max, this.show.durationTicks());
-        if (this.timelineSpan > 0) {
-            max = Math.max(max, this.timelineSpan);
-        }
-        return max;
+        return Math.max(200, max + 20);
+    }
+
+    private int effectiveTimelineSpan(int totalEnd) {
+        int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, totalEnd) : totalEnd;
+        return Math.max(Math.min(TIMELINE_MIN_SPAN, totalEnd), span);
+    }
+
+    private void setTimelineZoomSpan(int newSpan, int totalEnd) {
+        int oldSpan = effectiveTimelineSpan(totalEnd);
+        int minSpan = Math.min(TIMELINE_MIN_SPAN, totalEnd);
+        int clampedSpan = clamp(newSpan, minSpan, totalEnd);
+        int centerTick = this.timelineOffset + oldSpan / 2;
+        this.timelineSpan = (clampedSpan >= totalEnd) ? 0 : clampedSpan;
+        this.timelineOffset = clamp(centerTick - clampedSpan / 2, 0, Math.max(0, totalEnd - clampedSpan));
     }
 
     private void drawFooter(GuiGraphicsExtractor g, int x, int y, int w) {
@@ -1032,9 +1391,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         return x + w + 3;
     }
 
-    private int section(GuiGraphicsExtractor g, int x, int y, int w, String title) {
-        if (y + 10 > this.editorY - 20 && y < this.editorY + this.editorH + 20) {
-            Ui.sectionHeader(g, this.font, x, y, w, 10, title);
+    private int section(GuiGraphicsExtractor g, int x, int y, int w, String title, String key, boolean subLevel) {
+        float exp = secExpandT(key);
+        int sx = subLevel ? x + 5 : x;
+        int sw = Math.max(12, subLevel ? w - 5 : w);
+        boolean hov = hover(sx, y, sw, 10) && inEditor() && !this.suppressHot;
+        if (y + 10 > this.editorY && y < this.editorY + this.editorH) {
+            Ui.sectionHeader(g, this.font, x, y, w, 10, title, exp, hov, subLevel);
+            hot("sec:" + key, sx, y, sw, 10);
         }
         return y + 11;
     }
@@ -1093,91 +1457,158 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
     }
 
-    private void drawScrollBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int scroll, int maxScroll, int total) {
-        int sr = Math.min(2, Ui.theme().microRadius(w));
-        Ui.roundedFill(g, x, y, w, h, sr, 0x66000000);
-        if (maxScroll <= 0 || total <= 0 || h <= 0) {
-            return;
-        }
-        int barH = Math.max(10, (int) ((long) h * h / total));
-        int barY = y + (int) ((long) (h - barH) * scroll / maxScroll);
-        Ui.roundedFill(g, x, barY, w, barH, sr, 0xFF8FA6C8);
+    private static boolean inRect(int[] rect, double mx, double my) {
+        return rect[2] > 0 && rect[3] > 0 && mx >= rect[0] - 2 && mx < rect[0] + rect[2] + 2
+                && my >= rect[1] - 1 && my < rect[1] + rect[3] + 1;
     }
 
-    private static boolean inRect(int[] rect, double mx, double my) {
-        return rect[2] > 0 && mx >= rect[0] - 1 && mx < rect[0] + rect[2] + 1
-                && my >= rect[1] && my < rect[1] + rect[3];
+    private void beginScrollDrag(int target, double mx, double my) {
+        this.scrollDrag = target;
+        if (target == 1 && this.libraryScrollRect[3] > 0) {
+            int total = this.filtered.size() * 22;
+            int[] tb = Ui.scrollThumbBounds(this.libraryScrollRect[1], this.libraryScrollRect[3], this.presetScroll, this.presetMaxScroll, total);
+            this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        } else if (target == 2 && this.editorScrollRect[3] > 0) {
+            int total = selectedShot() != null ? editorContentHeight(selectedShot()) : 0;
+            int[] tb = Ui.scrollThumbBounds(this.editorScrollRect[1], this.editorScrollRect[3], this.editorScroll, this.editorMaxScroll, total);
+            this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        } else if (target == 3 && this.timelineScrollRect[2] > 0) {
+            int end = timelineContentEnd();
+            int span = effectiveTimelineSpan(end);
+            int[] tb = Ui.scrollThumbBounds(this.timelineScrollRect[0], this.timelineScrollRect[2], this.timelineOffset, Math.max(0, end - span), end);
+            this.scrollDragGrab = (mx >= tb[0] && mx <= tb[0] + tb[1]) ? (int) Math.round(mx - tb[0]) : tb[1] / 2;
+        } else if (target == 4 && this.galleryScrollRect[3] > 0) {
+            int[] tb = Ui.scrollThumbBounds(this.galleryScrollRect[1], this.galleryScrollRect[3], this.presetGalleryScroll, this.presetGalleryMaxScroll, this.galleryTotalH);
+            this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        } else if (target == 6 && this.loadScrollRect[3] > 0) {
+            int[] tb = Ui.scrollThumbBounds(this.loadScrollRect[1], this.loadScrollRect[3], this.dialogScroll, this.loadMaxScroll, this.loadTotalH);
+            this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        } else if (target == 7 && this.timelineVScrollRect[3] > 0) {
+            int vMax = this.timelineVScrollState.max();
+            int vCur = this.timelineVScrollState.value();
+            int[] tb = Ui.scrollThumbBounds(this.timelineVScrollRect[1], this.timelineVScrollRect[3], vCur, vMax, this.timelineLanesTotalH);
+            this.scrollDragGrab = (my >= tb[0] && my <= tb[0] + tb[1]) ? (int) Math.round(my - tb[0]) : tb[1] / 2;
+        } else {
+            this.scrollDragGrab = 0;
+        }
+        updateScroll(target, mx, my);
     }
 
     private void updateScroll(int target, double mx, double my) {
-        if (target == 1 && this.libraryScrollRect[3] > 0) {
-            double t = (my - this.libraryScrollRect[1]) / Math.max(1, this.libraryScrollRect[3]);
-            this.presetScroll = (int) clamp(t * this.presetMaxScroll, 0, this.presetMaxScroll);
-        } else if (target == 2 && this.editorScrollRect[3] > 0) {
-            double t = (my - this.editorScrollRect[1]) / Math.max(1, this.editorScrollRect[3]);
-            this.editorScroll = (int) clamp(t * this.editorMaxScroll, 0, this.editorMaxScroll);
-        } else if (target == 3) {
-            int end = timelineEnd();
-            int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
-            if (end > span && this.timelineScrollRect[2] > 0) {
-                double t = (mx - this.timelineScrollRect[0]) / Math.max(1, this.timelineScrollRect[2]);
-                this.timelineOffset = (int) clamp(t * (end - span), 0, end - span);
+        if (target == 1 && this.libraryScrollRect[3] > 0 && this.presetMaxScroll > 0) {
+            int total = this.filtered.size() * 22;
+            int[] tb = Ui.scrollThumbBounds(this.libraryScrollRect[1], this.libraryScrollRect[3], this.presetScroll, this.presetMaxScroll, total);
+            int travel = Math.max(1, this.libraryScrollRect[3] - tb[1]);
+            double t = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - this.libraryScrollRect[1]) / travel));
+            this.presetScroll = clamp((int) Math.round(t * this.presetMaxScroll), 0, this.presetMaxScroll);
+            this.presetScrollState.jumpTo(this.presetScroll);
+        } else if (target == 2 && this.editorScrollRect[3] > 0 && this.editorMaxScroll > 0) {
+            int total = selectedShot() != null ? editorContentHeight(selectedShot()) : 0;
+            int[] tb = Ui.scrollThumbBounds(this.editorScrollRect[1], this.editorScrollRect[3], this.editorScroll, this.editorMaxScroll, total);
+            int travel = Math.max(1, this.editorScrollRect[3] - tb[1]);
+            double t = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - this.editorScrollRect[1]) / travel));
+            this.editorScroll = clamp((int) Math.round(t * this.editorMaxScroll), 0, this.editorMaxScroll);
+            this.editorScrollState.jumpTo(this.editorScroll);
+        } else if (target == 3 && this.timelineScrollRect[2] > 0) {
+            int end = timelineContentEnd();
+            int span = effectiveTimelineSpan(end);
+            int maxOff = Math.max(0, end - span);
+            if (maxOff > 0) {
+                int[] tb = Ui.scrollThumbBounds(this.timelineScrollRect[0], this.timelineScrollRect[2], this.timelineOffset, maxOff, end);
+                int travel = Math.max(1, this.timelineScrollRect[2] - tb[1]);
+                double t = Math.max(0.0, Math.min(1.0, (mx - this.scrollDragGrab - this.timelineScrollRect[0]) / travel));
+                this.timelineOffset = clamp((int) Math.round(t * maxOff), 0, maxOff);
             }
+        } else if (target == 4 && this.galleryScrollRect[3] > 0 && this.presetGalleryMaxScroll > 0) {
+            int[] tb = Ui.scrollThumbBounds(this.galleryScrollRect[1], this.galleryScrollRect[3], this.presetGalleryScroll, this.presetGalleryMaxScroll, this.galleryTotalH);
+            int travel = Math.max(1, this.galleryScrollRect[3] - tb[1]);
+            double t = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - this.galleryScrollRect[1]) / travel));
+            this.presetGalleryScroll = clamp((int) Math.round(t * this.presetGalleryMaxScroll), 0, this.presetGalleryMaxScroll);
+            this.galleryScrollState.jumpTo(this.presetGalleryScroll);
+        } else if (target == 5 && this.timelineZoomSliderRect[2] > 0) {
+            int end = timelineContentEnd();
+            double maxSpan = Math.max(TIMELINE_MIN_SPAN, end);
+            double minSpan = Math.min(TIMELINE_MIN_SPAN, end);
+            double t = Math.max(0.0, Math.min(1.0, (mx - this.timelineZoomSliderRect[0]) / Math.max(1.0, this.timelineZoomSliderRect[2])));
+            int newSpan = (int) clamp(Math.round(maxSpan * Math.pow(minSpan / maxSpan, t)), minSpan, Math.round(maxSpan));
+            setTimelineZoomSpan(newSpan, end);
+        } else if (target == 6 && this.loadScrollRect[3] > 0 && this.loadMaxScroll > 0) {
+            int[] tb = Ui.scrollThumbBounds(this.loadScrollRect[1], this.loadScrollRect[3], this.dialogScroll, this.loadMaxScroll, this.loadTotalH);
+            int travel = Math.max(1, this.loadScrollRect[3] - tb[1]);
+            double t = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - this.loadScrollRect[1]) / travel));
+            this.dialogScroll = clamp((int) Math.round(t * this.loadMaxScroll), 0, this.loadMaxScroll);
+            this.loadScrollState.jumpTo(this.dialogScroll);
+        } else if (target == 7 && this.timelineVScrollRect[3] > 0 && this.timelineVScrollState.max() > 0) {
+            int vMax = this.timelineVScrollState.max();
+            int vCur = this.timelineVScrollState.value();
+            int[] tb = Ui.scrollThumbBounds(this.timelineVScrollRect[1], this.timelineVScrollRect[3], vCur, vMax, this.timelineLanesTotalH);
+            int travel = Math.max(1, this.timelineVScrollRect[3] - tb[1]);
+            double t = Math.max(0.0, Math.min(1.0, (my - this.scrollDragGrab - this.timelineVScrollRect[1]) / travel));
+            this.timelineVScrollState.jumpTo(clamp((int) Math.round(t * vMax), 0, vMax));
         }
     }
 
     private void drawLoadDialog(GuiGraphicsExtractor g) {
-        int w = Math.min(250, this.width - 30);
-        int h = Math.min(200, this.height - 30);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(360, this.width - 24);
+        int h = Math.min(252, this.height - 24);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xF0181E2B, Ui.ACCENT2);
-        Ui.text(g, this.font, "读取烟花秀", x + 6, y + 5, Ui.ACCENT2);
-        Ui.text(g, this.font, "目录: config/particlepanel/shows", x + 6, y + 16, Ui.TEXT_DIM);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "读取烟花秀", true);
+        Ui.text(g, this.font, "目录: config/particlepanel/shows", x + 8, y + 19, cfg.textDim());
         if (this.showFiles.isEmpty()) {
-            Ui.text(g, this.font, "还没有保存过烟花秀", x + 6, y + 32, Ui.WARN);
+            Ui.text(g, this.font, "还没有保存过烟花秀", x + 8, y + 34, cfg.warn());
         }
-        int listY = y + 28;
-        int listH = h - 84;
-        int rowH = 13;
+        int listY = y + 31;
+        int listH = h - 88;
+        int rowH = 14;
+        int sbW = Ui.SCROLLBAR_THICKNESS;
         int total = this.showFiles.size() * rowH;
+        this.loadTotalH = total;
         int maxScroll = Math.max(0, total - listH);
-        if (this.dialogScroll > maxScroll) {
-            this.dialogScroll = maxScroll;
-        }
-        g.enableScissor(x + 1, listY, x + w - 1, listY + listH);
+        this.loadMaxScroll = maxScroll;
+        this.loadScrollState.setMax(maxScroll);
+        this.dialogScroll = this.loadScrollState.update();
+        g.enableScissor(x + 2, listY, x + w - 2, listY + listH);
         int ry = listY - this.dialogScroll;
         for (int i = 0; i < this.showFiles.size(); i++) {
             String name = this.showFiles.get(i);
             boolean visible = ry + rowH > listY && ry < listY + listH;
-            boolean hov = visible && hover(x + 2, ry, w - 4, rowH - 1);
+            boolean hov = visible && hover(x + 4, ry, w - 10 - sbW, rowH - 1);
             if (visible) {
                 if (hov) {
-                    Ui.roundedFill(g, x + 2, ry, w - 4, rowH - 1, Ui.theme().microRadius(rowH), 0x553F6E8E);
+                    Ui.roundedFill(g, x + 4, ry, w - 10 - sbW, rowH - 1, cfg.microRadius(rowH), cfg.rowHoverFill());
                 }
-                Ui.text(g, this.font, Ui.fit(this.font, name, w - 10), x + 6, ry + 2, hov ? 0xFFFFFFFF : Ui.TEXT);
-                hot("dlg:load:" + i, x + 2, ry, w - 4, rowH - 1);
+                Ui.text(g, this.font, Ui.fit(this.font, name, w - 18 - sbW), x + 8, ry + 3, hov ? 0xFFFFFFFF : cfg.text());
+                hot("dlg:load:" + i, x + 4, ry, w - 10 - sbW, rowH - 1);
             }
             ry += rowH;
         }
         g.disableScissor();
-        drawScrollBar(g, x + w - 3, listY, 2, listH, this.dialogScroll, maxScroll, total);
-        int iy = y + h - 40;
-        Ui.text(g, this.font, "路径", x + 6, iy + 2, Ui.TEXT_DIM);
-        drawValueBox(g, x + 30, iy, w - 116, 12, "IMPORT_PATH", this.importPathInput, 0);
-        hot("e:IMPORT_PATH", x + 30, iy, w - 116, 12);
-        Ui.button(g, this.font, x + w - 82, iy, 32, 12, "浏览", hover(x + w - 82, iy, 32, 12), true);
-        hot("dlg:pickfile", x + w - 82, iy, 32, 12);
-        Ui.button(g, this.font, x + w - 46, iy, 40, 12, "导入", hover(x + w - 46, iy, 40, 12), true);
-        hot("dlg:import", x + w - 46, iy, 40, 12);
+        this.loadScrollRect[0] = x + w - sbW - 4;
+        this.loadScrollRect[1] = listY;
+        this.loadScrollRect[2] = sbW;
+        this.loadScrollRect[3] = listH;
+        Ui.verticalScrollBar(g, "fw:load", this.loadScrollRect[0], this.loadScrollRect[1], this.loadScrollRect[2], this.loadScrollRect[3],
+                this.dialogScroll, maxScroll, total, this.mouseX, this.mouseY, this.scrollDrag == 6);
+        int iy = y + h - 43;
+        Ui.text(g, this.font, "路径", x + 8, iy + 2, cfg.textDim());
+        drawValueBox(g, x + 32, iy, w - 122, 12, "IMPORT_PATH", this.importPathInput, 0);
+        hot("e:IMPORT_PATH", x + 32, iy, w - 122, 12);
+        Ui.button(g, this.font, x + w - 86, iy, 36, 12, "浏览", hover(x + w - 86, iy, 36, 12), true);
+        hot("dlg:pickfile", x + w - 86, iy, 36, 12);
+        Ui.button(g, this.font, x + w - 46, iy, 38, 12, "导入", hover(x + w - 46, iy, 38, 12), true);
+        hot("dlg:import", x + w - 46, iy, 38, 12);
         int by = y + h - 22;
-        Ui.button(g, this.font, x + w / 2 - 30, by, 60, 15, "关闭", hover(x + w / 2 - 30, by, 60, 15), true);
-        hot("dlg:close", x + w / 2 - 30, by, 60, 15);
+        Ui.button(g, this.font, x + w / 2 - 34, by, 68, 15, "关闭", hover(x + w / 2 - 34, by, 68, 15), true);
+        hot("dlg:close", x + w / 2 - 34, by, 68, 15);
     }
 
     private static final String[][] GUIDE_STEPS = {
             {"① 添加烟花", "点击左侧烟花库中的任意一项，把它加入时间线。\n也可以先在分类里挑一个节日。"},
-            {"② 排时间线", "在底部时间线上左右拖动色块改时间，拖色块右边缘改持续时长。\n滚轮或拖动滚动条可以平移视图。"},
+            {"② 排时间线", "在底部时间线上左右拖动色块改时间，拖色块右边缘改持续时长。\n滚轮上下滚动轨道，拖动底部滑条可左右平移时间轴。"},
             {"③ 调物理参数", "在右侧「物理效果」里调重力、碎屑、烟尘、金粉等。\n数字可直接点击输入。"},
             {"④ 预览整场", "点下方「播放」预览整场。播放结束后会自动暂存当前时间线。"},
             {"⑤ 保存或导出", "点「导出」可生成带按钮的命令方块结构；点「AI编排」可让 AI 生成整场。"}
@@ -1377,27 +1808,29 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawShortcutsDialog(GuiGraphicsExtractor g) {
-        int w = Math.min(360, this.width - 16);
-        int h = Math.min(240, this.height - 16);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(440, this.width - 16);
+        int h = Math.min(254, this.height - 16);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xFA141A26, Ui.ACCENT2);
-        Ui.text(g, this.font, "快捷键（点击一行后按新按键）", x + 8, y + 6, Ui.ACCENT2);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "快捷键设置（点击一行后按新按键）", true);
         int ry = y + 22;
         for (int i = 0; i < ShortcutConfig.ACTIONS.length; i++) {
             String action = ShortcutConfig.ACTIONS[i];
             boolean rebinding = action.equals(this.rebindingAction);
-            boolean hov = hover(x + 6, ry, w - 12, 16);
-            Ui.frame(g, x + 6, ry, w - 12, 16, rebinding ? 0xFF2A4A33 : (hov ? Ui.BTN_HOVER : Ui.BTN), Ui.BORDER);
-            Ui.text(g, this.font, ShortcutConfig.LABELS[i], x + 10, ry + 3, Ui.TEXT);
+            boolean hov = hover(x + 8, ry, w - 16, 17);
+            Ui.frame(g, x + 8, ry, w - 16, 17, rebinding ? 0xFF2A4A33 : (hov ? cfg.btnFill(true, true) : cfg.panelBg()), cfg.border());
+            Ui.text(g, this.font, ShortcutConfig.LABELS[i], x + 13, ry + 4, cfg.text());
             String keyText = rebinding ? "按新键…" : this.shortcuts.display(action);
-            Ui.text(g, this.font, keyText, x + w - 14 - this.font.width(keyText), ry + 3, rebinding ? Ui.OK : Ui.ACCENT2);
-            hot("sc:" + action, x + 6, ry, w - 12, 16);
-            ry += 18;
+            Ui.text(g, this.font, keyText, x + w - 16 - Ui.textWidth(this.font, keyText), ry + 4, rebinding ? cfg.ok() : cfg.accent2());
+            hot("sc:" + action, x + 8, ry, w - 16, 17);
+            ry += 20;
         }
-        int by = y + h - 20;
-        Ui.button(g, this.font, x + w - 70, by, 62, 14, "关闭", hover(x + w - 70, by, 62, 14), true);
-        hot("sc:close", x + w - 70, by, 62, 14);
+        int by = y + h - 22;
+        Ui.button(g, this.font, x + w - 76, by, 66, 15, "关闭", hover(x + w - 76, by, 66, 15), true);
+        hot("sc:close", x + w - 76, by, 66, 15);
     }
 
     private void generateAiShow() {
@@ -1463,15 +1896,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawAiDialog(GuiGraphicsExtractor g) {
-        int w = Math.min(380, this.width - 16);
-        int h = Math.min(170, this.height - 16);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(460, this.width - 16);
+        int h = Math.min(198, this.height - 16);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xFA141A26, Ui.ACCENT2);
-        Ui.text(g, this.font, "AI 编排烟花秀", x + 8, y + 6, Ui.ACCENT2);
-        Ui.text(g, this.font, "设置后一键生成整场时间线", x + 100, y + 6, Ui.TEXT_DIM);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "AI 编排烟花秀 · 设置后一键生成整场时间线", true);
         int ry = y + 22;
-        int rowW = w - 16;
+        int rowW = w - 18;
         String themeName = ShowGenerator.Theme.values()[Math.max(0, Math.min(ShowGenerator.Theme.values().length - 1, this.aiTheme))].zh;
         String festivalName = this.aiFestival <= 0 ? "无"
                 : FireworkRegistry.festivals().get(Math.min(this.aiFestival - 1, FireworkRegistry.festivals().size() - 1)).zh();
@@ -1487,11 +1921,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         Ui.toggle(g, this.font, x + 8, ry, tw, 11, "结尾齐射", this.aiFinale, hover(x + 8, ry, tw, 11));
         hot("ai:finale", x + 8, ry, tw, 11);
         ry += 15;
-        int by = y + 140;
-        Ui.button(g, this.font, x + 8, by, 70, 15, "生成整场", hover(x + 8, by, 70, 15), true);
-        Ui.button(g, this.font, x + w - 78, by, 70, 15, "取消", hover(x + w - 78, by, 70, 15), true);
-        hot("ai:generate", x + 8, by, 70, 15);
-        hot("ai:cancel", x + w - 78, by, 70, 15);
+        int by = y + h - 24;
+        Ui.button(g, this.font, x + 9, by, 76, 15, "生成整场", hover(x + 9, by, 76, 15), true, true);
+        Ui.button(g, this.font, x + w - 84, by, 74, 15, "取消", hover(x + w - 84, by, 74, 15), true);
+        hot("ai:generate", x + 9, by, 76, 15);
+        hot("ai:cancel", x + w - 84, by, 74, 15);
     }
 
     private int aiRow(GuiGraphicsExtractor g, int x, int y, int w, String label, String value, String field) {
@@ -1509,67 +1943,72 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawExportChoice(GuiGraphicsExtractor g) {
-        int w = Math.min(340, this.width - 20);
-        int h = 120;
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(430, this.width - 20);
+        int h = 140;
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xFA141A26, Ui.ACCENT2);
-        Ui.text(g, this.font, "选择导出格式", x + 8, y + 6, Ui.ACCENT2);
-        Ui.text(g, this.font, "两种结构都带按钮 + 命令方块，点击后自动复制召唤指令", x + 8, y + 18, Ui.TEXT_DIM);
-        Ui.text(g, this.font, "导出目录", x + 8, y + 32, Ui.TEXT_DIM);
-        drawValueBox(g, x + 44, y + 30, w - 96, 12, "EXPORT_DIR",
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "选择导出格式", true);
+        Ui.text(g, this.font, "两种结构都带按钮 + 命令方块，点击后自动复制召唤指令", x + 10, y + 20, cfg.textDim());
+        Ui.text(g, this.font, "导出目录", x + 10, y + 36, cfg.textDim());
+        drawValueBox(g, x + 48, y + 34, w - 102, 12, "EXPORT_DIR",
                 this.exportPathInput.isBlank() ? "默认 config/particlepanel/exports" : this.exportPathInput, 0);
-        hot("e:EXPORT_DIR", x + 44, y + 30, w - 96, 12);
-        Ui.button(g, this.font, x + w - 48, y + 30, 40, 12, "浏览…", hover(x + w - 48, y + 30, 40, 12), true);
-        hot("exp:pickdir", x + w - 48, y + 30, 40, 12);
-        int by = y + 47;
-        Ui.button(g, this.font, x + 8, by, w - 16, 15, "原版结构 .nbt（结构方块 / place template）",
-                hover(x + 8, by, w - 16, 15), true);
-        hot("exp:fmt:vanilla", x + 8, by, w - 16, 15);
-        Ui.button(g, this.font, x + 8, by + 19, w - 16, 15, "Litematica 投影 .litematic（schematics 目录）",
-                hover(x + 8, by + 19, w - 16, 15), true);
-        hot("exp:fmt:litematic", x + 8, by + 19, w - 16, 15);
-        Ui.button(g, this.font, x + w / 2 - 30, y + h - 18, 60, 13, "取消", hover(x + w / 2 - 30, y + h - 18, 60, 13), true);
-        hot("exp:cancel", x + w / 2 - 30, y + h - 18, 60, 13);
+        hot("e:EXPORT_DIR", x + 48, y + 34, w - 102, 12);
+        Ui.button(g, this.font, x + w - 50, y + 34, 40, 12, "浏览…", hover(x + w - 50, y + 34, 40, 12), true);
+        hot("exp:pickdir", x + w - 50, y + 34, 40, 12);
+        int by = y + 54;
+        Ui.button(g, this.font, x + 10, by, w - 20, 16, "原版结构 .nbt（结构方块 / place template）",
+                hover(x + 10, by, w - 20, 16), true);
+        hot("exp:fmt:vanilla", x + 10, by, w - 20, 16);
+        Ui.button(g, this.font, x + 10, by + 20, w - 20, 16, "Litematica 投影 .litematic（schematics 目录）",
+                hover(x + 10, by + 20, w - 20, 16), true);
+        hot("exp:fmt:litematic", x + 10, by + 20, w - 20, 16);
+        Ui.button(g, this.font, x + w / 2 - 34, y + h - 22, 68, 15, "取消", hover(x + w / 2 - 34, y + h - 22, 68, 15), true);
+        hot("exp:cancel", x + w / 2 - 34, y + h - 22, 68, 15);
     }
 
     private void drawExportDialog(GuiGraphicsExtractor g) {
-        int w = Math.min(430, this.width - 16);
-        int lineHeight = 10;
-        int h = Math.min(220, 38 + this.exportLines.size() * lineHeight);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(500, this.width - 16);
+        int lineHeight = 12;
+        int h = Math.min(250, Math.max(120, 48 + this.exportLines.size() * lineHeight));
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xFA141A26, Ui.ACCENT2);
-        Ui.text(g, this.font, this.exportTitle, x + 8, y + 6, Ui.ACCENT2);
-        int ry = y + 20;
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, this.exportTitle, true);
+        int ry = y + 22;
         for (String line : this.exportLines) {
-            if (ry + lineHeight > y + h - 24) {
+            if (ry + lineHeight > y + h - 26) {
                 break;
             }
-            Ui.text(g, this.font, Ui.fit(this.font, line, w - 16), x + 8, ry, Ui.TEXT);
+            Ui.text(g, this.font, Ui.fit(this.font, line, w - 18), x + 9, ry, cfg.text());
             ry += lineHeight;
         }
-        int by = y + h - 20;
-        Ui.button(g, this.font, x + w - 70, by, 62, 14, "关闭", hover(x + w - 70, by, 62, 14), true);
-        hot("exp:close", x + w - 70, by, 62, 14);
+        int by = y + h - 22;
+        Ui.button(g, this.font, x + w - 76, by, 66, 15, "关闭", hover(x + w - 76, by, 66, 15), true);
+        hot("exp:close", x + w - 76, by, 66, 15);
     }
 
     private void drawColorPicker(GuiGraphicsExtractor g) {
-        int w = Math.min(320, this.width - 20);
-        int h = Math.min(190, this.height - 20);
+        UiThemeConfig cfg = Ui.theme();
+        int w = Math.min(390, this.width - 20);
+        int h = Math.min(220, this.height - 20);
         int x = (this.width - w) / 2;
         int y = (this.height - h) / 2;
-        Ui.frame(g, x, y, w, h, 0xF0181E2B, Ui.ACCENT2);
-        Ui.text(g, this.font, "取色器", x + 6, y + 5, Ui.ACCENT2);
-        int preview = 34;
-        g.fill(x + 6, y + 18, x + 6 + preview, y + 18 + preview, 0xFF000000 | this.pickerRgb);
-        g.fill(x + 6, y + 18, x + 6 + preview, y + 19, 0x55FFFFFF);
-        Ui.text(g, this.font, "#" + String.format(Locale.ROOT, "%06X", this.pickerRgb), x + 44, y + 20, Ui.TEXT);
-        Ui.text(g, this.font, "点击色条或色块调整", x + 44, y + 31, Ui.TEXT_DIM);
+        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
+        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
+        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "过渡帧取色器", true);
+        int preview = 38;
+        Ui.swatch(g, x + 8, y + 20, preview, preview, this.pickerRgb, true);
+        Ui.text(g, this.font, "#" + String.format(Locale.ROOT, "%06X", this.pickerRgb), x + 52, y + 23, cfg.text());
+        Ui.text(g, this.font, "点击色条或色块调整", x + 52, y + 35, cfg.textDim());
 
-        int barX = x + 44;
-        int barY = y + 44;
-        int barW = w - 56;
+        int barX = x + 52;
+        int barY = y + 50;
+        int barW = w - 66;
         this.pickerBarX = barX;
         this.pickerBarY = barY;
         this.pickerBarW = barW;
@@ -1578,7 +2017,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
         boolean editingHex = "picker.hex".equals(this.editKey);
         String hex = editingHex ? this.editBuffer : String.format(Locale.ROOT, "%06X", this.pickerRgb);
-        int hexY = y + 44 + 3 * this.pickerBarGap + 4;
+        int hexY = barY + 3 * this.pickerBarGap + 4;
         Ui.text(g, this.font, "HEX", barX - 22, hexY + 2, Ui.TEXT_DIM);
         drawValueBox(g, barX, hexY, 66, 11, "picker.hex", hex, 0);
         hot("e:picker.hex", barX, hexY, 66, 11);
@@ -1681,6 +2120,23 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (this.presetGalleryOpen) {
+            if (event.button() == 0) {
+                boolean closeHit = false;
+                for (int i = this.hots.size() - 1; i >= 0; i--) {
+                    Hot hot = this.hots.get(i);
+                    if ("fwgal:close".equals(hot.id) && mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
+                        closeHit = true;
+                        break;
+                    }
+                }
+                if (this.galleryWindow.mouseClicked(mx, my, event.button(), closeHit)) {
+                    return true;
+                }
+                if (inRect(this.galleryScrollRect, mx, my)) {
+                    beginScrollDrag(4, mx, my);
+                    return true;
+                }
+            }
             if (InteractivePresetPreview.mouseClicked(mx, my, event.button(), doubleClick)) {
                 return true;
             }
@@ -1781,6 +2237,31 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (!hasModalDialog() && event.button() == 0) {
+            if (inRect(this.timelineZoomSliderRect, mx, my)) {
+                if (this.editKey != null) commitEdit();
+                beginScrollDrag(5, mx, my);
+                return true;
+            }
+            if (inRect(this.timelineScrollRect, mx, my)) {
+                if (this.editKey != null) commitEdit();
+                beginScrollDrag(3, mx, my);
+                return true;
+            }
+            if (inRect(this.timelineVScrollRect, mx, my)) {
+                if (this.editKey != null) commitEdit();
+                beginScrollDrag(7, mx, my);
+                return true;
+            }
+            if (inRect(this.libraryScrollRect, mx, my)) {
+                if (this.editKey != null) commitEdit();
+                beginScrollDrag(1, mx, my);
+                return true;
+            }
+            if (inRect(this.editorScrollRect, mx, my)) {
+                if (this.editKey != null) commitEdit();
+                beginScrollDrag(2, mx, my);
+                return true;
+            }
             boolean headerBtnHit = hitsHeaderAction(mx, my);
             if (WorkspaceState.dockLayout().mouseClicked(mx, my, event.button(), headerBtnHit)) {
                 if (this.editKey != null) {
@@ -1801,29 +2282,19 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.editKey != null) {
             commitEdit();
         }
-        if (!this.loadOpen && inRect(this.libraryScrollRect, mx, my)) {
-            this.scrollDrag = 1;
-            updateScroll(1, mx, my);
+        if (this.loadOpen && inRect(this.loadScrollRect, mx, my)) {
+            beginScrollDrag(6, mx, my);
             return true;
         }
-        if (!this.loadOpen && inRect(this.editorScrollRect, mx, my)) {
-            this.scrollDrag = 2;
-            updateScroll(2, mx, my);
-            return true;
-        }
-        if (!this.loadOpen && inRect(this.timelineScrollRect, mx, my)) {
-            this.scrollDrag = 3;
-            updateScroll(3, mx, my);
-            return true;
-        }
-        if (!this.loadOpen && this.timelineW > 0 && mx >= this.timelineTrackX && mx < this.timelineTrackX + this.timelineTrackW
-                && my >= this.timelineTrackY + 8 && my < this.timelineTrackY + this.timelineH - 4) {
+        if (!this.loadOpen && this.timelineW > 0 && this.timelineLanesViewH > 0
+                && mx >= this.timelineTrackX && mx < this.timelineTrackX + this.timelineTrackW
+                && my >= this.timelineLanesTop && my < this.timelineLanesTop + this.timelineLanesViewH) {
             int index = clipAt(mx, my);
             if (index >= 0) {
                 this.selectedShot = index;
                 Shot shot = this.show.shots.get(index);
                 int cx = this.timelineTrackX + (int) ((shot.time - this.timelineOffset) * this.timelineScale);
-                int cw = Math.max(6, (int) (shot.effectiveDuration() * this.timelineScale));
+                int cw = Math.max(8, (int) (shot.effectiveDuration() * this.timelineScale));
                 pushUndo();
                 this.dragShot = shot;
                 this.dragMode = (mx >= cx + cw - 6) ? 1 : 0;
@@ -1868,23 +2339,22 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private int clipAt(double mx, double my) {
-        int laneCount = 1;
-        for (int lane : this.timelineLanes) {
-            laneCount = Math.max(laneCount, lane + 1);
+        int lanesTop = this.timelineLanesTop;
+        int lanesViewH = this.timelineLanesViewH;
+        if (lanesViewH <= 0 || my < lanesTop || my >= lanesTop + lanesViewH) {
+            return -1;
         }
-        int trackY = this.timelineTrackY;
-        int trackH = this.timelineH - 24;
-        int lanesTop = trackY + 9;
-        int lanesH = Math.max(8, trackH - 9);
-        int laneH = Math.max(4, lanesH / Math.max(1, laneCount));
+        int vScroll = this.timelineVScrollState.value();
         for (int i = this.show.shots.size() - 1; i >= 0; i--) {
             Shot shot = this.show.shots.get(i);
             int cx = this.timelineTrackX + (int) ((shot.time - this.timelineOffset) * this.timelineScale);
-            int cw = Math.max(6, (int) (shot.effectiveDuration() * this.timelineScale));
+            int cw = Math.max(8, (int) (shot.effectiveDuration() * this.timelineScale));
             int lane = i < this.timelineLanes.length ? this.timelineLanes[i] : 0;
-            int clipY = lanesTop + lane * laneH;
-            int clipH = Math.max(4, laneH - 2);
-            if (mx >= cx - 1 && mx < cx + cw + 1 && my >= clipY - 1 && my < clipY + clipH + 1) {
+            int clipY = lanesTop + 2 + lane * TIMELINE_LANE_H - vScroll;
+            if (clipY + TIMELINE_CLIP_H <= lanesTop || clipY >= lanesTop + lanesViewH) {
+                continue;
+            }
+            if (mx >= cx - 1 && mx < cx + cw + 1 && my >= clipY - 1 && my < clipY + TIMELINE_CLIP_H + 1) {
                 return i;
             }
         }
@@ -1894,6 +2364,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private boolean hitsHeaderAction(double mx, double my) {
         if (my < this.topBarH) {
             return false;
+        }
+        if (inRect(this.timelineZoomSliderRect, mx, my)) {
+            return true;
         }
         for (int i = this.hots.size() - 1; i >= 0; i--) {
             Hot h = this.hots.get(i);
@@ -1913,6 +2386,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
+        if (this.scrollDrag > 0) {
+            updateScroll(this.scrollDrag, event.x(), event.y());
+            return true;
+        }
+        if (this.presetGalleryOpen && this.galleryWindow.mouseDragged(event.x(), event.y())) {
+            return true;
+        }
         if (WorkspaceState.dockLayout().mouseDragged(event.x(), event.y(),
                 ViewportController.isCtrlDown(Minecraft.getInstance()))) {
             return true;
@@ -1921,10 +2401,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (this.viewport.mouseDragged(Minecraft.getInstance(), event, dx, dy, this.width, this.height)) {
-            return true;
-        }
-        if (this.scrollDrag > 0) {
-            updateScroll(this.scrollDrag, event.x(), event.y());
             return true;
         }
         if (this.dragShot != null && event.button() == 0) {
@@ -1942,14 +2418,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        boolean wasScrollDrag = this.scrollDrag > 0;
+        this.scrollDrag = 0;
         this.themeDialog.mouseReleased();
+        this.galleryWindow.mouseReleased();
         WorkspaceState.dockLayout().mouseReleased(ViewportController.isCtrlDown(Minecraft.getInstance()));
         InteractivePresetPreview.mouseReleased();
         if (this.viewport.mouseReleased(event)) {
             return true;
         }
-        if (this.scrollDrag > 0) {
-            this.scrollDrag = 0;
+        if (wasScrollDrag) {
             return true;
         }
         if (this.dragShot != null) {
@@ -1967,11 +2445,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        int delta = (int) Math.round(scrollY * 28);
         double mx = x;
         double my = y;
         if (this.loadOpen) {
-            this.dialogScroll = clamp(this.dialogScroll - delta, 0, Math.max(0, this.dialogScroll + 2000));
+            this.loadScrollState.wheel(scrollY, 30.0);
             return true;
         }
         if (this.themeDialog.isOpen()) {
@@ -1979,7 +2456,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return true;
         }
         if (this.presetGalleryOpen) {
-            this.presetGalleryScroll = clamp(this.presetGalleryScroll - delta, 0, this.presetGalleryMaxScroll);
+            this.galleryScrollState.wheel(scrollY, 44.0);
             return true;
         }
         if (this.layoutDialog.isOpen() || this.pickerOpen || this.aiOpen || this.exportOpen || this.exportChoiceOpen) {
@@ -1990,18 +2467,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         boolean inEditor = mx >= this.editorPanelX && mx <= this.editorPanelX + this.editorPanelW
                 && my >= this.editorY && my < this.editorY + this.editorH;
         if (inRect(this.libraryScrollRect, mx, my) || inLibrary) {
-            this.presetScroll = clamp(this.presetScroll - delta, 0, this.presetMaxScroll);
+            this.presetScrollState.wheel(scrollY, 32.0);
             return true;
         }
         if (inRect(this.editorScrollRect, mx, my) || inEditor) {
-            this.editorScroll = clamp(this.editorScroll - delta, 0, this.editorMaxScroll);
+            this.editorScrollState.wheel(scrollY, 32.0);
             return true;
         }
         if (this.timelineW > 0 && mx >= this.timelineX && mx < this.timelineX + this.timelineW
                 && my >= this.timelineY && my < this.timelineY + this.timelineH) {
-            int end = timelineEnd();
-            int span = this.timelineSpan > 0 ? Math.min(this.timelineSpan, end) : end;
-            this.timelineOffset = clamp(this.timelineOffset + (int) (delta * 4.0), 0, Math.max(0, end - span));
+            this.timelineVScrollState.wheel(scrollY, 32.0);
             return true;
         }
         if (this.viewport.mouseScrolled(mx, my, scrollY)) {
@@ -2200,6 +2675,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.themeDialog.charTyped(event)) {
             return true;
         }
+        if (this.viewport.charTyped(event)) {
+            return true;
+        }
         if (this.editKey != null) {
             char c = (char) event.codepoint();
             if (isAllowedChar(c) && this.editBuffer.length() < 24) {
@@ -2238,6 +2716,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (this.layoutDialog.action(id)) {
             return;
         }
+        if (id.startsWith("sec:")) {
+            String key = id.substring(4);
+            if (!this.collapsedSections.remove(key)) {
+                this.collapsedSections.add(key);
+            }
+            return;
+        }
         if (id.startsWith("fwgal:")) {
             String sub = id.substring(6);
             if ("open".equals(sub) || sub.startsWith("preview:")) {
@@ -2247,9 +2732,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
                 if (sub.startsWith("preview:")) {
                     int idx = parseInt(sub.substring(8), 0);
-                    int cols = Math.max(2, Math.min(3, (Math.min(476, this.width - 14) - 16) / 138));
-                    this.presetGalleryScroll = Math.max(0, (idx / cols) * 103);
+                    int[] b = this.galleryWindow.resolve(this.width, this.height);
+                    int[] grid = ModalWindowFrame.galleryGrid(b[2], this.width, Ui.SCROLLBAR_THICKNESS);
+                    int target = Math.max(0, (idx / grid[0]) * (grid[4] + grid[5]));
+                    this.galleryScrollState.jumpTo(target);
+                    this.presetGalleryScroll = target;
                 } else {
+                    this.galleryScrollState.reset();
                     this.presetGalleryScroll = 0;
                 }
             } else if ("close".equals(sub)) {
@@ -2259,14 +2748,18 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 int total = FireworkRegistry.categories().length + 1;
                 this.categoryIndex = Math.max(0, Math.min(total - 1, parseInt(sub.substring(4), 0)));
                 this.festivalIndex = 0;
+                this.presetScrollState.reset();
                 this.presetScroll = 0;
+                this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
             } else if ("fest:prev".equals(sub) || "fest:next".equals(sub)) {
                 int total = FireworkRegistry.festivals().size() + 1;
                 this.festivalIndex = "fest:next".equals(sub)
                         ? (this.festivalIndex + 1) % total
                         : (this.festivalIndex - 1 + total) % total;
+                this.presetScrollState.reset();
                 this.presetScroll = 0;
+                this.galleryScrollState.reset();
                 this.presetGalleryScroll = 0;
             } else if (sub.startsWith("add:")) {
                 int idx = parseInt(sub.substring(4), -1);
@@ -2384,6 +2877,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                         this.show = imported;
                         WorkspaceState.setFireworkShow(imported);
                         this.selectedShot = 0;
+                        this.editorScrollState.reset();
                         this.editorScroll = 0;
                         this.loadOpen = false;
                         status("已导入：" + imported.name);
@@ -2401,6 +2895,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                         this.show = loaded;
                         WorkspaceState.setFireworkShow(loaded);
                         this.selectedShot = 0;
+                        this.editorScrollState.reset();
                         this.editorScroll = 0;
                         this.loadOpen = false;
                         status("已读取：" + loaded.name);
@@ -2416,11 +2911,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             return;
         }
         if (id.startsWith("tl:")) {
-            int base = this.timelineSpan > 0 ? this.timelineSpan : timelineEnd();
+            int end = timelineContentEnd();
+            int base = effectiveTimelineSpan(end);
             if (id.endsWith("in")) {
-                this.timelineSpan = (int) clamp(base / 1.5, 120, 20000);
+                setTimelineZoomSpan((int) Math.round(base / 1.45), end);
             } else {
-                this.timelineSpan = (int) clamp(base * 1.5, 120, 20000);
+                setTimelineZoomSpan((int) Math.round(base * 1.45), end);
             }
             return;
         }
@@ -2429,6 +2925,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.festivalIndex = id.endsWith("next")
                     ? (this.festivalIndex + 1) % total
                     : (this.festivalIndex - 1 + total) % total;
+            this.presetScrollState.reset();
             this.presetScroll = 0;
             return;
         }
@@ -2466,6 +2963,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.categoryIndex = id.endsWith("next")
                     ? (this.categoryIndex + 1) % total
                     : (this.categoryIndex - 1 + total) % total;
+            this.presetScrollState.reset();
             this.presetScroll = 0;
             this.festivalIndex = 0;
             return;
@@ -2712,6 +3210,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     this.show = stashed;
                     WorkspaceState.setFireworkShow(stashed);
                     this.selectedShot = 0;
+                    this.editorScrollState.reset();
                     this.editorScroll = 0;
                     status("已恢复暂存");
                 } else {
@@ -2748,6 +3247,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             case "load" -> {
                 this.showFiles.clear();
                 this.showFiles.addAll(ShowStore.list());
+                this.loadScrollState.reset();
                 this.dialogScroll = 0;
                 this.loadOpen = true;
             }
@@ -3122,7 +3622,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         return "shots=" + this.show.shots.size() + " sel=" + this.selectedShot
                 + " playing=" + ShowRunner.isPlaying()
                 + " total=" + FireworkRegistry.count() + " filtered=" + this.filtered.size()
-                + " timeline=" + Ui.fmt(timelineEnd() / 20.0, 1) + "s";
+                + " timeline=" + Ui.fmt(timelineContentEnd() / 20.0, 1) + "s";
     }
 
     public Show devShow() {
@@ -3133,6 +3633,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     public boolean devOpenFestival() {
         this.categoryIndex = FireworkRegistry.categories().length;
         this.festivalIndex = 1;
+        this.presetScrollState.reset();
         this.presetScroll = 0;
         return true;
     }
@@ -3143,7 +3644,41 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: scroll the shot editor. */
     public void devScrollEditor(int delta) {
-        this.editorScroll = clamp(this.editorScroll + delta, 0, this.editorMaxScroll);
+        int next = clamp(this.editorScroll + delta, 0, this.editorMaxScroll);
+        this.editorScrollState.jumpTo(next);
+        this.editorScroll = next;
+    }
+
+    /** Development helper: verifies timeline zoom/pan thumb sync and vertical-only wheel scroll. */
+    public boolean devTimelineTest() {
+        if (this.timelineW <= 0) {
+            return false;
+        }
+        int end = timelineContentEnd();
+        int origSpan = this.timelineSpan;
+        int origOff = this.timelineOffset;
+
+        setTimelineZoomSpan(Math.max(TIMELINE_MIN_SPAN, end / 4), end);
+        int zoomedSpan = effectiveTimelineSpan(end);
+        int maxOff = Math.max(0, end - zoomedSpan);
+        if (maxOff <= 0) {
+            return false;
+        }
+        this.timelineOffset = maxOff / 2;
+        int[] thumb = Ui.scrollThumbBounds(this.timelineScrollRect[0], this.timelineScrollRect[2],
+                this.timelineOffset, maxOff, end);
+        boolean zoomSyncOk = zoomedSpan < end && thumb[1] < this.timelineScrollRect[2] && thumb[1] >= 14;
+
+        int vBefore = this.timelineVScrollState.targetValue();
+        int offBefore = this.timelineOffset;
+        mouseScrolled(this.timelineX + 20.0, this.timelineY + 28.0, 0.0, -1.0);
+        boolean wheelVertOnlyOk = this.timelineOffset == offBefore
+                && (this.timelineVScrollState.max() == 0 || this.timelineVScrollState.targetValue() > vBefore);
+
+        this.timelineSpan = origSpan;
+        this.timelineOffset = clamp(origOff, 0, Math.max(0, end - effectiveTimelineSpan(end)));
+        this.timelineVScrollState.reset();
+        return zoomSyncOk && wheelVertOnlyOk;
     }
 
     /** Development helper: add a preset by id (bypasses the category scroll). */
@@ -3186,6 +3721,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         return viewportRect();
     }
 
+    public int[] devStatusBarRect() {
+        return this.viewport.statusBarRect();
+    }
+
     public boolean devSelectPoint(boolean launch) {
         this.selectedPoint = launch ? PointTarget.LAUNCH : PointTarget.BURST;
         return true;
@@ -3222,13 +3761,49 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
     }
 
+    private void drawHoverTooltip(GuiGraphicsExtractor g) {
+        for (int i = this.hots.size() - 1; i >= 0; i--) {
+            Hot hot = this.hots.get(i);
+            if (this.mouseX < hot.x || this.mouseX >= hot.x + hot.w || this.mouseY < hot.y || this.mouseY >= hot.y + hot.h) {
+                continue;
+            }
+            String title = null;
+            String badge = null;
+            switch (hot.id) {
+                case "act:play" -> { title = ShowRunner.isPlaying() ? "停止播放烟花秀" : "播放整场烟花秀"; badge = this.shortcuts.display("play"); }
+                case "act:stop" -> { title = "停止播放"; badge = this.shortcuts.display("play"); }
+                case "act:save" -> { title = "保存当前烟花秀"; badge = this.shortcuts.display("save"); }
+                case "shot:dup" -> { title = "再制选中镜头"; badge = this.shortcuts.display("duplicate"); }
+                case "shot:del" -> { title = "删除选中镜头"; badge = this.shortcuts.display("delete"); }
+                case "act:shortcuts" -> title = "快捷键设置（复制 " + this.shortcuts.display("copy")
+                        + " / 粘贴 " + this.shortcuts.display("paste")
+                        + " / 撤销 " + this.shortcuts.display("undo") + "）";
+                case "vp:focus" -> { title = "聚焦选中点"; badge = "F"; }
+                case "vp:tab" -> { title = "隐藏 / 显示全部面板"; badge = "Tab"; }
+                case "vp:solo" -> { title = "切换单点移动 / 整体移动"; badge = "Alt"; }
+                case "act:close" -> { title = "关闭烟花秀面板"; badge = ParticlePanelClient.openKeyDisplay() + " / Esc"; }
+                case "vp:layout" -> { title = "工作区布局预设（拖拽跳过吸附）"; badge = "Ctrl"; }
+                case "vp:theme" -> title = "外观风格 / 弹窗透明度设置";
+                case "vp:cl" -> title = "显示 / 隐藏左侧烟花库";
+                case "vp:cb" -> title = "显示 / 隐藏底部时间线";
+                case "vp:cr" -> title = "显示 / 隐藏右侧参数栏";
+                default -> {
+                }
+            }
+            if (title != null) {
+                Ui.tooltip(g, this.font, this.width, this.height, this.mouseX, this.mouseY, title, badge);
+                return;
+            }
+        }
+    }
+
     @Override
     public void renderWorldGizmos(Minecraft client, Camera camera) {
         if (client == null || client.level == null) {
             return;
         }
         double[] base = ShowRunner.resolveOrigin(client, this.show);
-        GizmoRenderer.drawMarker(new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2, "原点", true);
+        GizmoRenderer.drawMarker(camera, new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2, "原点", true);
 
         for (int i = 0; i < this.show.shots.size(); i++) {
             Shot shot = this.show.shots.get(i);
@@ -3248,13 +3823,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             double bSize = sel ? 0.26 : 0.16;
             int bStroke = sel ? 0xFFD49764 : 0x668C9EB2;
             int bFill = sel ? 0x55D49764 : 0x228C9EB2;
-            GizmoRenderer.drawMarker(new Vec3(burst[0], burst[1], burst[2]), bSize, bStroke, bFill,
+            GizmoRenderer.drawMarker(camera, new Vec3(burst[0], burst[1], burst[2]), bSize, bStroke, bFill,
                     sel ? ("#" + (i + 1) + " 爆") : null, true);
 
             double lSize = sel ? 0.22 : 0.13;
             int lStroke = sel ? 0xFF6FA3B5 : 0x557A93A6;
             int lFill = sel ? 0x556FA3B5 : 0x207A93A6;
-            GizmoRenderer.drawMarker(new Vec3(launch[0], launch[1], launch[2]), lSize, lStroke, lFill,
+            GizmoRenderer.drawMarker(camera, new Vec3(launch[0], launch[1], launch[2]), lSize, lStroke, lFill,
                     sel ? ("#" + (i + 1) + (shot.customLaunch ? " 射" : " 地")) : null, true);
         }
 
@@ -3266,7 +3841,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             Vec3 anchor = new Vec3(anchorArr[0], anchorArr[1], anchorArr[2]);
             double scale = GizmoMath.gizmoScale(camera, anchor);
             String tag = this.selectedPoint == PointTarget.LAUNCH ? "发射位置" : "爆炸位置";
-            GizmoRenderer.drawTranslateGizmo(anchor, scale, this.viewport.hoveredHandle(), this.viewport.activeHandle(), tag);
+            GizmoRenderer.drawTranslateGizmo(camera, anchor, scale, this.viewport.hoveredHandle(), this.viewport.activeHandle(), tag);
         }
     }
 

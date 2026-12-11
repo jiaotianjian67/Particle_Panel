@@ -35,8 +35,8 @@ public final class UiLayoutDialog {
         }
         UiThemeConfig cfg = Ui.theme();
         float openT = UiAnimator.smooth("modal:layout", 1.0f, 20.0f, 0.0f);
-        int w = Math.min(352, screenW - 14);
-        int h = Math.min(238, screenH - 14);
+        int w = Math.min(440, screenW - 14);
+        int h = Math.min(266, screenH - 14);
         int x = (screenW - w) / 2;
         int y = (screenH - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
         this.boxX = x;
@@ -46,7 +46,7 @@ public final class UiLayoutDialog {
 
         Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
         Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(),
-                UiAnimator.withAlpha(cfg.panelBgElevated(), openT),
+                UiAnimator.withAlpha(cfg.modalBg(), openT),
                 UiAnimator.withAlpha(cfg.accent(), openT));
         Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "工作区布局预设（最多 5 组）", true);
 
@@ -54,11 +54,11 @@ public final class UiLayoutDialog {
         hots.add("layout:close", x + w - 16, y + 2, 13, 12);
 
         UiLayoutConfig layout = UiLayoutConfig.get();
-        int px = x + 7;
-        int py = y + 19;
-        int pw = w - 14;
-        int rowH = 27;
-        int rowGap = 3;
+        int px = x + 8;
+        int py = y + 20;
+        int pw = w - 16;
+        int rowH = 31;
+        int rowGap = 4;
         int cardR = cfg.cardRadius();
 
         for (int slot = 0; slot < UiLayoutConfig.MAX_PRESETS; slot++) {
@@ -75,20 +75,20 @@ public final class UiLayoutDialog {
             Ui.roundedFrame(g, px, ry, pw, rowH, cardR, fill, border);
 
             // Live miniature wireframe preview of the saved layout (or empty outline)
-            int miniX = px + 4;
+            int miniX = px + 5;
             int miniY = ry + 4;
-            int miniW = 28;
-            int miniH = 19;
+            int miniW = 36;
+            int miniH = 23;
             Ui.roundedFrame(g, miniX, miniY, miniW, miniH, cfg.microRadius(miniH), cfg.inputBg(false), cfg.border());
             if (saved) {
                 drawMiniPreview(g, snap, cfg, miniX + 1, miniY + 1, miniW - 2, miniH - 2);
             }
 
-            int txtX = miniX + miniW + 7;
+            int txtX = miniX + miniW + 8;
             String title = saved ? snap.name : ("空预设槽位 " + (slot + 1));
-            Ui.text(g, font, Ui.fit(font, title, pw - 148), txtX, ry + 4, saved ? 0xFFFFFFFF : cfg.textDim());
+            Ui.text(g, font, Ui.fit(font, title, pw - 162), txtX, ry + 5, saved ? 0xFFFFFFFF : cfg.textDim());
             String sub = saved ? summarizeSnapshot(snap) : "点击右侧「保存」记录当前位置与窗口大小";
-            Ui.text(g, font, Ui.fit(font, sub, pw - 148), txtX, ry + 15, isActive ? cfg.accent2() : cfg.textDim());
+            Ui.text(g, font, Ui.fit(font, sub, pw - 162), txtX, ry + 17, isActive ? cfg.accent2() : cfg.textDim());
 
             int btnY = ry + (rowH - 13) / 2;
             int clrW = 16;
@@ -108,7 +108,7 @@ public final class UiLayoutDialog {
             hots.add("layout:save:" + slot, savX, btnY, savW, 13);
         }
 
-        int botY = py + UiLayoutConfig.MAX_PRESETS * (rowH + rowGap) + 3;
+        int botY = py + UiLayoutConfig.MAX_PRESETS * (rowH + rowGap) + 5;
         int snapBtnW = 78;
         int defBtnW = 64;
         boolean snapOn = layout.isSnapEnabled();

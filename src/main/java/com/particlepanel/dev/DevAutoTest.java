@@ -1132,6 +1132,26 @@ public final class DevAutoTest {
                         return;
                     }
                     shot(client, "viewport_firework.png");
+                    int[] leftDock = com.particlepanel.ui.WorkspaceState.dockLayout().rect(
+                            com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    int[] statusRect = fw.devStatusBarRect();
+                    boolean statusAlignedOk = leftDock[3] > 0 && statusRect[3] > 0
+                            && (statusRect[1] + statusRect[3]) == (leftDock[1] + leftDock[3])
+                            && statusRect[0] == vp[0] && statusRect[2] == vp[2];
+                    int[] tbTick = com.particlepanel.ui.Ui.scrollThumbBounds(0, 480, 150, 300, 400);
+                    boolean thumbBoundsOk = tbTick[0] == 180 && tbTick[1] == 120;
+                    boolean timelineUxOk = fw.devTimelineTest();
+                    int[] gridDef = com.particlepanel.ui.ModalWindowFrame.galleryGrid(546, 854, 5);
+                    int[] gridWide = com.particlepanel.ui.ModalWindowFrame.galleryGrid(1800, 1920, 5);
+                    boolean galleryGridOk = gridDef[0] == 4 && gridWide[0] > 6
+                            && Math.abs((double) gridWide[3] / gridWide[2] - 0.56) < 0.04;
+                    log("viewport ux statusAligned=" + statusAlignedOk + " thumbBounds=" + thumbBoundsOk
+                            + " timelineUx=" + timelineUxOk + " galleryCols=" + gridDef[0] + "->" + gridWide[0]);
+                    if (!statusAlignedOk || !thumbBoundsOk || !timelineUxOk || !galleryGridOk) {
+                        log("viewport FAIL: status bar alignment, thumb sync, timeline UX, or gallery grid check failed");
+                        done = true;
+                        return;
+                    }
                     boolean fwGalOpened = fw.devClick("fwgal:open");
                     log("viewport fwGalleryOpened=" + fwGalOpened);
                     phase = 11;
@@ -1381,7 +1401,61 @@ public final class DevAutoTest {
                         done = true;
                         return;
                     }
-                    // Multi-layer P toggle close check from layout modal
+                    // Verify v1.7.2-beta.2 features: camera speed control, modal opacity, dock shade & section collapse
+                    double defSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(42.5);
+                    double setSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(0.01);
+                    double minSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(999.0);
+                    double maxSpeed = com.particlepanel.viewport.EditorCamera.moveSpeed();
+                    com.particlepanel.viewport.EditorCamera.setMoveSpeed(defSpeed);
+                    double roundTrip = com.particlepanel.viewport.ViewportController.normToSpeed(
+                            com.particlepanel.viewport.ViewportController.speedToNorm(12.5));
+                    boolean speedOk = Math.abs(defSpeed - 1.0) < 1e-6 && Math.abs(setSpeed - 42.5) < 1e-6
+                            && Math.abs(minSpeed - 0.1) < 1e-6 && Math.abs(maxSpeed - 100.0) < 1e-6
+                            && Math.abs(roundTrip - 12.5) < 0.05;
+
+                    com.particlepanel.ui.UiThemeConfig tcfg = com.particlepanel.ui.UiThemeConfig.get();
+                    int defModalOp = tcfg.current().modalOpacity;
+                    tcfg.current().modalOpacity = 10;
+                    tcfg.current().clamp();
+                    int clampedModalOp = tcfg.current().modalOpacity;
+                    tcfg.current().modalOpacity = defModalOp;
+                    boolean modalOpacityOk = defModalOp == 96 && clampedModalOp == 50;
+
+                    com.particlepanel.ui.DockLayoutManager dlm = com.particlepanel.ui.WorkspaceState.dockLayout();
+                    ps.devClick("layout:close");
+                    ps.devClick("sec:geom");
+                    ps.devClick("sec:timepos.offset");
+                    dlm.toggleShaded(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    phase = 39;
+                    ticks = 0;
+                    log("viewport speedOk=" + speedOk + " modalOpacityOk=" + modalOpacityOk);
+                    if (!speedOk || !modalOpacityOk) {
+                        log("viewport FAIL: camera speed or modal opacity check failed");
+                        done = true;
+                        return;
+                    }
+                }
+            }
+            case 39 -> {
+                if (ticks > 8 && client.screen instanceof com.particlepanel.ui.PanelScreen ps) {
+                    com.particlepanel.ui.DockLayoutManager dlm = com.particlepanel.ui.WorkspaceState.dockLayout();
+                    int[] libRect = dlm.rect(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    boolean shadedOk = libRect[3] > 0 && libRect[3] <= 16;
+                    shot(client, "viewport_v172b2_collapsed.png");
+                    dlm.toggleShaded(com.particlepanel.ui.UiLayoutConfig.DockId.LIBRARY);
+                    ps.devClick("sec:geom");
+                    ps.devClick("sec:timepos.offset");
+                    log("viewport shadedOk=" + shadedOk + " shadedH=" + libRect[3]);
+                    if (!shadedOk) {
+                        log("viewport FAIL: level-1 dock shade height check failed");
+                        done = true;
+                        return;
+                    }
+                    // Multi-layer P toggle close check from open workspace
+                    ps.devClick("vp:layout");
                     ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_P, 0, 0));
                     phase = 4;
                     ticks = 0;

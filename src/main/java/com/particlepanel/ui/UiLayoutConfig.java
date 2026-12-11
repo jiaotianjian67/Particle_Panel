@@ -79,6 +79,7 @@ public final class UiLayoutConfig {
         public double heightFrac = 0.22;
         public int order;
         public boolean collapsed;
+        public boolean shaded;
 
         public PanelPlacement copy() {
             PanelPlacement p = new PanelPlacement();
@@ -90,6 +91,7 @@ public final class UiLayoutConfig {
             p.heightFrac = this.heightFrac;
             p.order = this.order;
             p.collapsed = this.collapsed;
+            p.shaded = this.shaded;
             return p;
         }
 
@@ -179,7 +181,7 @@ public final class UiLayoutConfig {
                 p.zone = DockZone.BOTTOM;
                 p.anchor = AnchorPoint.BOTTOM_CENTER;
                 p.widthFrac = 0.56;
-                p.heightFrac = 0.115;
+                p.heightFrac = 0.165;
                 p.order = 2;
             }
         }

@@ -21,6 +21,13 @@ public final class RoundedRectRenderer {
     private static final int ATLAS_H = 256;
     private static final Identifier ATLAS_ID = Identifier.fromNamespaceAndPath("particlepanel", "rounded_rect_atlas");
 
+    private static final int ARROW_STEPS = 16;
+    private static final int ARROW_FRAMES = ARROW_STEPS + 2; // 0..16: right->down, 17: up
+    private static final int ARROW_CELL = 32;
+    private static final int ARROW_ATLAS_W = 640;
+    private static final int ARROW_ATLAS_H = 64;
+    private static final Identifier ARROW_ATLAS_ID = Identifier.fromNamespaceAndPath("particlepanel", "ui_arrow_atlas");
+
     private static final class Tile {
         final int u;
         final int v;
@@ -40,6 +47,11 @@ public final class RoundedRectRenderer {
     private static NativeImage atlasImage;
     private static boolean initialized;
     private static boolean registered;
+
+    private static LinearDynamicTexture arrowTexture;
+    private static NativeImage arrowAtlasImage;
+    private static boolean arrowInitialized;
+    private static boolean arrowRegistered;
 
     private RoundedRectRenderer() {
     }
@@ -165,6 +177,51 @@ public final class RoundedRectRenderer {
                 r, r, srcSize, srcSize, ATLAS_W, ATLAS_H, argb);
     }
 
+    /**
+     * Draws an analytical SDF anti-aliased disclosure triangle smoothly rotated between
+     * collapsed right-pointing ({@code expandT = 0}) and expanded down-pointing ({@code expandT = 1}).
+     */
+    public static void drawDisclosureArrow(GuiGraphicsExtractor g, int x, int y, int size, float expandT, int argb) {
+        if (size <= 0 || (argb >>> 24) == 0) {
+            return;
+        }
+        float clamped = expandT < 0.0f ? 0.0f : (expandT > 1.0f ? 1.0f : expandT);
+        if (!ensureArrowAtlas()) {
+            if (clamped >= 0.5f) {
+                g.fill(x, y + 1, x + Math.max(3, size - 2), y + 2, argb);
+                g.fill(x + 1, y + 2, x + Math.max(2, size - 3), y + 3, argb);
+                g.fill(x + 2, y + 3, x + 3, y + 4, argb);
+            } else {
+                g.fill(x + 1, y, x + 2, y + Math.max(3, size - 2), argb);
+                g.fill(x + 2, y + 1, x + 3, y + Math.max(2, size - 3), argb);
+                g.fill(x + 3, y + 2, x + 4, y + 3, argb);
+            }
+            return;
+        }
+        int frame = Math.round(clamped * ARROW_STEPS);
+        int u = PAD + frame * (ARROW_CELL + PAD);
+        g.blit(RenderPipelines.GUI_TEXTURED, ARROW_ATLAS_ID, x, y,
+                (float) u, (float) PAD,
+                size, size, ARROW_CELL, ARROW_CELL, ARROW_ATLAS_W, ARROW_ATLAS_H, argb);
+    }
+
+    /** Draws an analytical SDF anti-aliased upward-pointing triangle (for open dropdown chevrons). */
+    public static void drawUpArrow(GuiGraphicsExtractor g, int x, int y, int size, int argb) {
+        if (size <= 0 || (argb >>> 24) == 0) {
+            return;
+        }
+        if (!ensureArrowAtlas()) {
+            g.fill(x + 2, y + 1, x + 3, y + 2, argb);
+            g.fill(x + 1, y + 2, x + 4, y + 3, argb);
+            g.fill(x, y + 3, x + 5, y + 4, argb);
+            return;
+        }
+        int u = PAD + (ARROW_STEPS + 1) * (ARROW_CELL + PAD);
+        g.blit(RenderPipelines.GUI_TEXTURED, ARROW_ATLAS_ID, x, y,
+                (float) u, (float) PAD,
+                size, size, ARROW_CELL, ARROW_CELL, ARROW_ATLAS_W, ARROW_ATLAS_H, argb);
+    }
+
     private static boolean ensureAtlas() {
         if (registered && texture != null) {
             return true;
@@ -183,6 +240,92 @@ public final class RoundedRectRenderer {
         client.getTextureManager().register(ATLAS_ID, texture);
         registered = true;
         return true;
+    }
+
+    private static boolean ensureArrowAtlas() {
+        if (arrowRegistered && arrowTexture != null) {
+            return true;
+        }
+        if (!arrowInitialized) {
+            bakeArrowAtlas();
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.getTextureManager() == null || arrowAtlasImage == null) {
+            return false;
+        }
+        if (arrowTexture == null) {
+            arrowTexture = new LinearDynamicTexture("particlepanel_ui_arrow_atlas", arrowAtlasImage);
+            arrowTexture.upload();
+        }
+        client.getTextureManager().register(ARROW_ATLAS_ID, arrowTexture);
+        arrowRegistered = true;
+        return true;
+    }
+
+    private static void bakeArrowAtlas() {
+        arrowInitialized = true;
+        arrowAtlasImage = new NativeImage(ARROW_ATLAS_W, ARROW_ATLAS_H, true);
+        arrowAtlasImage.fillRect(0, 0, ARROW_ATLAS_W, ARROW_ATLAS_H, 0);
+
+        for (int frame = 0; frame < ARROW_FRAMES; frame++) {
+            double theta = (frame <= ARROW_STEPS)
+                    ? ((frame / (double) ARROW_STEPS) * (Math.PI * 0.5))
+                    : (-Math.PI * 0.5);
+            double cosT = Math.cos(theta);
+            double sinT = Math.sin(theta);
+            double v0x = 0.52 * cosT;
+            double v0y = 0.52 * sinT;
+            double v1x = -0.42 * cosT - (-0.58) * sinT;
+            double v1y = -0.42 * sinT + (-0.58) * cosT;
+            double v2x = -0.42 * cosT - 0.58 * sinT;
+            double v2y = -0.42 * sinT + 0.58 * cosT;
+
+            int ox = PAD + frame * (ARROW_CELL + PAD);
+            int oy = PAD;
+            for (int py = 0; py < ARROW_CELL; py++) {
+                double npy = ((py + 0.5) / ARROW_CELL) * 2.0 - 1.0;
+                for (int px = 0; px < ARROW_CELL; px++) {
+                    double npx = ((px + 0.5) / ARROW_CELL) * 2.0 - 1.0;
+                    double sd = sdTriangle(npx, npy, v0x, v0y, v1x, v1y, v2x, v2y) - 0.07;
+                    double alpha = clamp01(0.5 - sd / 0.14);
+                    int a = (int) Math.round(alpha * 255.0);
+                    arrowAtlasImage.setPixel(ox + px, oy + py, a <= 0 ? 0 : ((a << 24) | 0xFFFFFF));
+                }
+            }
+        }
+    }
+
+    private static double sdTriangle(double px, double py,
+            double p0x, double p0y,
+            double p1x, double p1y,
+            double p2x, double p2y) {
+        double e0x = p1x - p0x, e0y = p1y - p0y;
+        double e1x = p2x - p1x, e1y = p2y - p1y;
+        double e2x = p0x - p2x, e2y = p0y - p2y;
+
+        double v0x = px - p0x, v0y = py - p0y;
+        double v1x = px - p1x, v1y = py - p1y;
+        double v2x = px - p2x, v2y = py - p2y;
+
+        double k0 = clamp01((v0x * e0x + v0y * e0y) / (e0x * e0x + e0y * e0y));
+        double k1 = clamp01((v1x * e1x + v1y * e1y) / (e1x * e1x + e1y * e1y));
+        double k2 = clamp01((v2x * e2x + v2y * e2y) / (e2x * e2x + e2y * e2y));
+
+        double pq0x = v0x - e0x * k0, pq0y = v0y - e0y * k0;
+        double pq1x = v1x - e1x * k1, pq1y = v1y - e1y * k1;
+        double pq2x = v2x - e2x * k2, pq2y = v2y - e2y * k2;
+
+        double s = Math.signum(e0x * e2y - e0y * e2x);
+        double d0a = pq0x * pq0x + pq0y * pq0y;
+        double d0b = s * (v0x * e0y - v0y * e0x);
+        double d1a = pq1x * pq1x + pq1y * pq1y;
+        double d1b = s * (v1x * e1y - v1y * e1x);
+        double d2a = pq2x * pq2x + pq2y * pq2y;
+        double d2b = s * (v2x * e2y - v2y * e2x);
+
+        double da = Math.min(d0a, Math.min(d1a, d2a));
+        double db = Math.min(d0b, Math.min(d1b, d2b));
+        return -Math.sqrt(da) * Math.signum(db);
     }
 
     private static void bakeAtlas() {
