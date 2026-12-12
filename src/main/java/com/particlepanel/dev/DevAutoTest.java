@@ -308,8 +308,61 @@ public final class DevAutoTest {
         }
     }
 
+    private static final long[] STRESS_FRAMES = new long[16384];
+    private static int stressFrameCount;
+    private static long lastStressFrame;
+    private static boolean wasDense;
+    private static long stressBatchStart;
+
+    /** Samples complete frame intervals while both ends of the interval are in the dense phase. */
+    public static void sampleStressFrame() {
+        if (!"stress".equals(MODE) || done || ticks < 60) return;
+        boolean dense = Runner.trackedCount() >= 44000;
+        long now = System.nanoTime();
+        if (dense && wasDense && stressFrameCount < STRESS_FRAMES.length) {
+            STRESS_FRAMES[stressFrameCount++] = now - lastStressFrame;
+        }
+        lastStressFrame = now;
+        wasDense = dense;
+    }
+
+    private static void seedStressSimulation() {
+        long seed = 734993L;
+        for (Class<?> owner : new Class<?>[]{ShowRunner.class, Runner.class,
+                com.particlepanel.panel.FireworkPhysicsEngine.class}) {
+            try {
+                var field = owner.getDeclaredField("RANDOM");
+                field.setAccessible(true);
+                ((java.util.Random) field.get(null)).setSeed(seed++);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot seed the stress replay", e);
+            }
+        }
+    }
+
+    private static void logDenseFrameTimes() {
+        if (stressFrameCount == 0) {
+            log("stress FAIL: no dense frame samples");
+            return;
+        }
+        java.util.Arrays.sort(STRESS_FRAMES, 0, stressFrameCount);
+        long total = 0;
+        for (int i = 0; i < stressFrameCount; i++) total += STRESS_FRAMES[i];
+        double fps = 1_000_000_000.0 * stressFrameCount / total;
+        double medianMs = STRESS_FRAMES[(stressFrameCount - 1) / 2] / 1_000_000.0;
+        double p95Ms = STRESS_FRAMES[(int) Math.ceil(stressFrameCount * 0.95) - 1] / 1_000_000.0;
+        log(String.format(java.util.Locale.ROOT,
+                "stress dense frames=%d avgFps=%.1f medianMs=%.2f p95Ms=%.2f batchesQuads=%d",
+                stressFrameCount, fps, medianMs, p95Ms,
+                com.particlepanel.render.ParticleVertexBatch.submitted() - stressBatchStart));
+    }
+
     private static void stressTest(Minecraft client) {
         if (ticks == 60) {
+            seedStressSimulation();
+            stressBatchStart = com.particlepanel.render.ParticleVertexBatch.submitted();
+            log("stress seed=734993 mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
+                    + " vsync=" + client.options.enableVsync().get());
             Vec3 pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(60));
             Show show = new Show();
             show.sounds = false;
@@ -332,6 +385,7 @@ public final class DevAutoTest {
         }
         if (ticks == 165) shot(client, "stress_45.png");
         if (ticks == 300) {
+            logDenseFrameTimes();
             ShowRunner.stop();
             Runner.clearAll();
             boolean ok = peakTracked > 0 && peakTracked <= Runner.MAX_TRACKED
