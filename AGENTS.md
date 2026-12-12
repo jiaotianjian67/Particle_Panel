@@ -6,9 +6,9 @@
 
 - 路径：`D:\AI Agent\FILES\Program\particlepanel`
 - 目标：Minecraft **26.1.2** Fabric 模组（ParticlePanel），依赖 [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock)。
-- 当前最新正式版：**1.7.2**（`dist/particlepanel-1.7.2+26.1.2.jar`，已归档合入 `main` 并随 GitHub Releases 分发）。
+- 当前最新正式版：**1.8.0**（`dist/particlepanel-1.8.0+26.1.2.jar`，已归档合入 `main` 并随 GitHub Releases 分发）。
 - **`1.7.x` 版本系列定位**：专注于 **Mod 视觉优化与 UI / 动效重制**（已完成并合入 `main`）。
-- **`1.8.x` 版本系列定位（`beta/1.8`）**：专注于 **真实烟花物理引擎重构、高能全亮夜空渲染、物理参数同步与预览/图库重绘**。
+- **`1.8.x` 版本系列定位（`beta/1.8`）**：专注于 **真实烟花物理引擎重构、高能全亮夜空渲染、物理参数同步与预览/图库重绘，以及全链路深度性能优化**（`v1.8.0` 已完成并合入 `main`）。
 - Git 仓库：已初始化并托管于 `https://github.com/jiaotianjian67/particlepanel`（远程 `origin`，默认分支 `main`）；无 Gradle、无 CI，构建是手写 `javac`。
 
 ## 必须遵守

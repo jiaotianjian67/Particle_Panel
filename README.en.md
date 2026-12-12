@@ -50,7 +50,7 @@
 
 ### 📦 Latest Release
 
-- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.7.2+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.8.0+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - Each release provides:
   - `particlepanel-<version>+26.1.2.jar` — Universal mod jar (client + server)
   - `SHA256SUMS.txt` — Checksum file
@@ -69,7 +69,7 @@
 1. Place these three jars into your `mods/` folder:
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.2+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
+   - `particlepanel-1.8.0+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
 2. **Singleplayer**: Launch the Minecraft `26.1.2` Fabric client directly.
 3. **Multiplayer Server Show Playback** (`environment: "*"`):
    - Client-side particle previews work when installed on the client only.
@@ -218,9 +218,7 @@ Click **Export (导出)** at the bottom of the Fireworks Show Editor to turn any
 
 ## 📋 Changelog
 
-### Development preview 1.8.0-beta.3
-
-This beta fixes panel jitter on mouse movement, adds a live particle count during playback, and adjusts spherical shell sizes, expansion speed, and shader brightness. The report includes a 45-shot stress test. [Optimization and test report](docs/OPTIMIZATION_v1.8.0-beta.3.md)
+- **v1.8.0**: **Realistic Firework Physics & End-to-End Performance Overhaul** — Rebuilt pyrotechnic ballistics inspired by [DynFirework](https://github.com/TianKong-y/DynFirework) (quadratic air drag, blackbody cooling, multi-break/crossette/crackle/strobe physics & synced 3D gallery previews), fullbright night rendering paired with crisp, vivid no-bloom Iris shader colors; added retained offscreen UI frame caching (>1,400 FPS idle), batched UI primitives, `ParticleVertexBatch` layer vertex packing, persistent star heads & arc-length/area-preserving LOD trails, continuous mortar ascent trails, `O(N)` single-pass particle queue compaction, zero-alloc air-section fast paths, and zero-alloc particle extraction — reaching **214.3 FPS** (no shaders) and **135.2 FPS** (Iris `iterationT+3.2.0`) at 1080p 45-shot replay (see [Optimization Report](docs/OPTIMIZATION_v1.8.0-beta.5.md)).
 
 - **v1.7.2**: **Workspace Layout, Timeline & Motion Polish** — Adds draggable/resizable edge-docked panels with overlap-free snap previews and up to 5 saved layout presets; concentric corner radii, micro-interaction animations, analytical SDF anti-aliased disclosure arrows, and collapsible multi-level inspector sections; logarithmic viewport camera speed slider with direct numeric input, theme-matched tooltips with live rebindable keybind badges, exponentially smoothed wheel scrolling, dual-scroll firework timeline with redesigned rounded clips & zoom slider, and responsive horizontal-stretch 3D gallery reflow with critically damped S-curve card animations.
 - **v1.7.1**: **Visual Polish & UI/Motion Overhaul** — Introduces an Axiom-style edge-docked 3D viewport workspace, detached Voxy-safe free camera, matte 3D XYZ gizmos & parabolic launch/burst editing; 5 customizable themes (`Axiom` default / `VS` / `VS Code` / `Google` / `Win Tile`), opacity/radius/font-size sliders & 2D HSV picker; 4× oversampled SDF concentric corners, zero-flicker Unicode HiDPI font engine (36-font drawer + optical centering), real-time interactive 3D Particle & Firework galleries, full HUD/held-item hiding, and multi-layer `P` close.
