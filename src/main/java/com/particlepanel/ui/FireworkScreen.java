@@ -9,6 +9,7 @@ import com.particlepanel.panel.ColorMode;
 import com.particlepanel.panel.FireworkFamily;
 import com.particlepanel.panel.FireworkPreset;
 import com.particlepanel.panel.FireworkRegistry;
+import com.particlepanel.panel.FireworkQuality;
 import com.particlepanel.panel.OriginMode;
 import com.particlepanel.panel.Runner;
 import com.particlepanel.panel.Shot;
@@ -946,7 +947,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 cy = valueRow(g, innerX, cy, innerW, labelW, "闪烁", "TWINKLE", Ui.fmt(shot.effects.twinkle, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "尾焰", "TRAIL", Ui.fmt(shot.effects.trail, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "碎屑", "DEBRIS", Ui.fmt(shot.effects.debris, 2));
-                cy = valueRow(g, innerX, cy, innerW, labelW, "烟尘", "SMOKE", Ui.fmt(shot.effects.smoke, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, FireworkQuality.burstSmokeEnabled() ? "烟尘" : "烟尘(关)", "SMOKE", Ui.fmt(shot.effects.smoke, 2));
                 valueRow(g, innerX, cy, innerW, labelW, "金粉", "GLITTER", Ui.fmt(shot.effects.glitter, 2));
                 this.suppressHot = prevSup;
                 if (clip) g.disableScissor();

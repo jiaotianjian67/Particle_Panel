@@ -610,7 +610,7 @@ public final class FireworkPreset {
 
         if (!scene.layers.isEmpty() && hasRealismLayers(this.family)) {
             Layer main = scene.layers.get(0);
-            smoke(scene, main.scale, yawDeg);
+            if (this.fx.smoke > 0 && FireworkQuality.burstSmokeEnabled()) smoke(scene, main.scale, yawDeg);
             if (main.customSeeds != null && !main.customSeeds.isEmpty()) {
                 debris(scene, main.customSeeds, main.scale, main.life, yawDeg);
                 trail(scene, main);

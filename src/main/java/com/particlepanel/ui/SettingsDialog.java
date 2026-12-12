@@ -144,6 +144,11 @@ final class SettingsDialog {
         int bottom = y + h - 20;
         Ui.button(g, font, x + 6, bottom, 76, 13, "恢复默认", Ui.hover(mx, my, x + 6, bottom, 76, 13), true);
         hots.add("theme:quality:reset", x + 6, bottom, 76, 13);
+        boolean smoke = FireworkQuality.burstSmokeEnabled();
+        int sx = x + (w - 102) / 2;
+        Ui.button(g, font, sx, bottom, 102, 13, smoke ? "爆炸烟雾 · 开" : "爆炸烟雾 · 关",
+                Ui.hover(mx, my, sx, bottom, 102, 13), true, smoke);
+        hots.add("theme:quality:smoke", sx, bottom, 102, 13);
     }
 
     boolean handleAction(String id) {
@@ -151,13 +156,19 @@ final class SettingsDialog {
         if (id.equals("theme:close")) close();
         else if (id.startsWith("theme:page:")) select(Page.valueOf(id.substring("theme:page:".length())));
         else if (page == Page.KEYS && id.startsWith("theme:bind:")) binding = id.substring("theme:bind:".length());
-        else if (page == Page.PERFORMANCE && id.equals("theme:quality:reset")) save(FireworkQuality.DEFAULT);
+        else if (page == Page.PERFORMANCE && id.equals("theme:quality:reset")) save(FireworkQuality.DEFAULT, false);
+        else if (page == Page.PERFORMANCE && id.equals("theme:quality:smoke"))
+            save(preview, !FireworkQuality.burstSmokeEnabled());
         else if (page == Page.APPEARANCE) appearance.handleAction(id);
         return true;
     }
 
     private void save(FireworkQuality value) {
-        saveFailed = !value.save();
+        save(value, FireworkQuality.burstSmokeEnabled());
+    }
+
+    private void save(FireworkQuality value, boolean smoke) {
+        saveFailed = !value.save(smoke);
         preview = FireworkQuality.current();
     }
 

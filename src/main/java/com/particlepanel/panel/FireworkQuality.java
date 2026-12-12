@@ -21,6 +21,7 @@ public enum FireworkQuality {
     final double spacing;
     private final double extraStars;
     private static FireworkQuality selected;
+    private static boolean burstSmoke;
 
     FireworkQuality(String label, int trailLimit, double spacing, double extraStars) {
         this.label = label;
@@ -42,7 +43,11 @@ public enum FireworkQuality {
         if (selected == null) {
             selected = DEFAULT;
             try {
-                if (Files.isRegularFile(file())) selected = valueOf(Files.readString(file()).trim());
+                if (Files.isRegularFile(file())) {
+                    var lines = Files.readAllLines(file());
+                    if (!lines.isEmpty()) selected = valueOf(lines.getFirst().trim());
+                    burstSmoke = lines.contains("burstSmoke=true");
+                }
             } catch (IOException | IllegalArgumentException ignored) {
                 // Missing or obsolete presets use the current default.
             }
@@ -54,15 +59,25 @@ public enum FireworkQuality {
         return selected;
     }
 
+    public static boolean burstSmokeEnabled() {
+        current();
+        return burstSmoke;
+    }
+
     public boolean save() {
+        return save(burstSmokeEnabled());
+    }
+
+    public boolean save(boolean smoke) {
         Path target = file();
         try {
             Files.createDirectories(target.getParent());
             Path temp = Files.createTempFile(target.getParent(), "quality", ".tmp");
             try {
-                Files.writeString(temp, name());
+                Files.writeString(temp, name() + "\nburstSmoke=" + smoke + "\n");
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 selected = this;
+                burstSmoke = smoke;
                 return true;
             } finally {
                 Files.deleteIfExists(temp);

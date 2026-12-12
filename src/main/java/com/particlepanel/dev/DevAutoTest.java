@@ -78,7 +78,8 @@ public final class DevAutoTest {
                 commands.performPrefixedCommand(source, "gamemode spectator @a");
                 commands.performPrefixedCommand(source, (MODE.startsWith("perf") || (MODE.equals("stress") || STRESS_EDITOR)) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
                 commands.performPrefixedCommand(source, "difficulty peaceful");
-                commands.performPrefixedCommand(source, "time set noon");
+                commands.performPrefixedCommand(source, STRESS_EDITOR && Boolean.getBoolean("particlepanel.stressNight")
+                        ? "time set midnight" : "time set noon");
                 commands.performPrefixedCommand(source, "weather clear");
                 commands.performPrefixedCommand(source, "gamerule doMobSpawning false");
                 log("setup commands sent");
@@ -1602,13 +1603,17 @@ public final class DevAutoTest {
                     var center = new MouseButtonEvent(ps.width / 2, y, button);
                     var right = new MouseButtonEvent(ps.width, y, button);
                     FireworkQuality previous = FireworkQuality.current();
+                    boolean previousSmoke = FireworkQuality.burstSmokeEnabled();
                     ps.mouseClicked(center, false);
                     ps.mouseDragged(right, ps.width / 2, 0);
                     ps.mouseReleased(right);
                     boolean ok = FireworkQuality.current() == FireworkQuality.FULL
-                            && ps.devClick("theme:quality:reset") && FireworkQuality.current() == FireworkQuality.DEFAULT;
-                    if (!previous.save() || !ok) {
-                        log("viewport FAIL: quality drag or reset");
+                            && ps.devClick("theme:quality:smoke")
+                            && FireworkQuality.burstSmokeEnabled() != previousSmoke
+                            && ps.devClick("theme:quality:reset") && FireworkQuality.current() == FireworkQuality.DEFAULT
+                            && !FireworkQuality.burstSmokeEnabled();
+                    if (!previous.save(previousSmoke) || !ok) {
+                        log("viewport FAIL: quality drag, burst smoke or reset");
                         done = true;
                         return;
                     }

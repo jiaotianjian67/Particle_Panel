@@ -176,7 +176,7 @@ public final class FireworkPhysicsEngine {
         }
 
         // Lingering smoke & falling embers at burst center
-        spawnBurstSmoke(origin, scaleNorm, fx.smoke);
+        if (fx.smoke > 0 && FireworkQuality.burstSmokeEnabled()) spawnBurstSmoke(origin, scaleNorm, fx.smoke);
         spawnBurstDebris(origin, scaleNorm, life, c1, fx.debris, fx.gravity, fx.brightness);
 
         // Delayed secondary crackle / twinkle audio for realism
@@ -381,9 +381,9 @@ public final class FireworkPhysicsEngine {
                     g = Math.min(1.0f, g * lift);
                     b = Math.min(1.0f, b * lift);
                 }
-                float headOpacity = shaders ? 0.96f : 1.0f;
-                float visAlpha = (hold && alpha <= 0.3f) ? 0.0f : alpha * headOpacity;
-                float persistentSize = (float) Math.min(4.0, headSize * 1.06);
+                // Keep the peak bright on a compact footprint, even with shader bloom.
+                float visAlpha = (hold && alpha <= 0.3f) ? 0.0f : alpha;
+                float persistentSize = (float) Math.min(4.0, headSize * (shaders ? 0.98 : 1.0));
                 if (st.headParticle == null || !st.headParticle.isAlive()) {
                     st.headParticle = Runner.spawnPersistentHead(
                             px, py, pz, r, g, b, visAlpha, persistentSize, st.maxAge + 8);
@@ -425,7 +425,8 @@ public final class FireworkPhysicsEngine {
                         double dot = dx * fwdX + dy * fwdY + dz * fwdZ;
                         behindCam = dot < -8.0;
                     }
-                    double areaComp = Math.sqrt(distLod) * 1.06;
+                    // Dense trails already overlap. Limit distant widening to keep strands distinct.
+                    double areaComp = Math.min(1.14, Math.sqrt(distLod));
                     if (behindCam) {
                         distLod *= 3.0;
                     }
@@ -454,7 +455,7 @@ public final class FireworkPhysicsEngine {
                             double ty = py + (st.y - py) * frac + (RANDOM.nextDouble() - 0.5) * 0.05;
                             double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.05;
                             double tSize = Math.max(shaders ? 0.38 : 0.55,
-                                    Math.min(3.6, headSize * (0.48 + 0.18 * RANDOM.nextDouble()) * areaComp));
+                                    Math.min(3.6, headSize * (0.43 + 0.15 * RANDOM.nextDouble()) * areaComp));
                             double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
                             double tvy = st.vy * 0.14 - 0.015;
                             double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
@@ -527,7 +528,7 @@ public final class FireworkPhysicsEngine {
                         double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
 
                         double tSize = Math.max(shaders ? 0.38 : 0.55,
-                                Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
+                                Math.min(3.5, headSize * (0.43 + 0.15 * RANDOM.nextDouble())));
                         double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
                         double tvy = st.vy * 0.14 - 0.015;
                         double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
@@ -757,7 +758,7 @@ public final class FireworkPhysicsEngine {
         float cr = ((warmCore >> 16) & 0xFF) / 255f;
         float cg = ((warmCore >> 8) & 0xFF) / 255f;
         float cb = (warmCore & 0xFF) / 255f;
-        double coreSize = (shaders ? 0.58 : 1) * Math.min(4.0, 3.2 * Math.min(1.3, 0.8 + scaleNorm * 0.3));
+        double coreSize = (shaders ? 0.48 : 0.82) * Math.min(4.0, 3.2 * Math.min(1.3, 0.8 + scaleNorm * 0.3));
         for (int i = 0; i < coreCount; i++) {
             double ox = (RANDOM.nextDouble() - 0.5) * 0.9 * scaleNorm;
             double oy = (RANDOM.nextDouble() - 0.5) * 0.9 * scaleNorm;
@@ -769,14 +770,6 @@ public final class FireworkPhysicsEngine {
                     cr, cg, cb, 1.0f,
                     ox * 0.2, oy * 0.2, oz * 0.2,
                     6, Kind.CORE, 0, true);
-            if (!shaders && i < 6) {
-                Runner.spawnTracked(
-                        ParticleCatalog.GLOW.create(0xFFFFFF, 2.0),
-                        origin[0] + ox * 0.5, origin[1] + oy * 0.5, origin[2] + oz * 0.5,
-                        origin[0], origin[1], origin[2],
-                        1.0f, 0.98f, 0.92f, 1.0f,
-                        0, 0, 0, 5, Kind.GLOW, 0, true);
-            }
         }
     }
 
