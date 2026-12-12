@@ -25,7 +25,7 @@ public final class SparkMotionTest {
             };
             var reference = ClassExpression.parse(expr);
             var actual = new SparkMotion(kind, 0.123456, -0.234567, 0.345678, 0.014567, 0.8766f, 53);
-            float opacity = 0.78f;
+            float opacity = kind == Kind.HEAD ? 0.88f : 0.78f;
             var dimmed = new SparkMotion(kind, 0.123456, -0.234567, 0.345678, 0.014567, 0.8766f, 53, opacity);
             ParticleStruct a = reference.getData(), b = actual.getData(), c = dimmed.getData();
             a.cr = b.cr = c.cr = 0.94;

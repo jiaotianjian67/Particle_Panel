@@ -73,12 +73,15 @@ public final class ParticleVertexBatch {
 
     private static void put(MemorySegment vertices, long offset,
             float x, float y, float z, float u, float v, int rgba, int light) {
-        vertices.set(ValueLayout.JAVA_FLOAT, offset, x);
-        vertices.set(ValueLayout.JAVA_FLOAT, offset + 4, y);
-        vertices.set(ValueLayout.JAVA_FLOAT, offset + 8, z);
-        vertices.set(ValueLayout.JAVA_FLOAT, offset + 12, u);
-        vertices.set(ValueLayout.JAVA_FLOAT, offset + 16, v);
-        vertices.set(ValueLayout.JAVA_INT, offset + 20, rgba);
+        // The stock layout is little-endian and 28 bytes wide. Pack adjacent
+        // fields without changing their binary representation or padding.
+        vertices.set(ValueLayout.JAVA_LONG_UNALIGNED, offset, pair(x, Float.floatToRawIntBits(y)));
+        vertices.set(ValueLayout.JAVA_LONG_UNALIGNED, offset + 8, pair(z, Float.floatToRawIntBits(u)));
+        vertices.set(ValueLayout.JAVA_LONG_UNALIGNED, offset + 16, pair(v, rgba));
         vertices.set(ValueLayout.JAVA_INT, offset + 24, light);
+    }
+
+    private static long pair(float low, int high) {
+        return Integer.toUnsignedLong(Float.floatToRawIntBits(low)) | ((long) high << 32);
     }
 }
