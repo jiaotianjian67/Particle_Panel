@@ -8,9 +8,12 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Shell dynamics inspired by <a href="https://github.com/TianKong-y/DynFirework">TianKong-y/DynFirework</a>.
@@ -18,6 +21,7 @@ import net.minecraft.sounds.SoundSource;
  * motion formulas changes, so short-lived, overlapping star heads retain their brightness.
  */
 public final class FireworkPhysicsEngine {
+    public static final boolean OPT_V5_A = Boolean.parseBoolean(System.getProperty("particlepanel.optV5A", "true"));
     private static final int MAX_ACTIVE_STARS = 4800;
     private static final Random RANDOM = new Random();
     private static final List<ActiveStar> STARS = new ArrayList<>();
@@ -28,6 +32,12 @@ public final class FireworkPhysicsEngine {
     }
 
     public static void clear() {
+        for (ActiveStar st : STARS) {
+            if (st.headParticle != null) {
+                st.headParticle.remove();
+                st.headParticle = null;
+            }
+        }
         STARS.clear();
         SCHEDULED.clear();
     }
@@ -88,8 +98,8 @@ public final class FireworkPhysicsEngine {
         if (spherical) dragBase = Math.pow(dragBase, 0.87);
         final double waveDrag = dragBase;
 
-        int c1 = ColorUtil.vivid(preset.color1, 0.42);
-        int c2 = ColorUtil.vivid(preset.color2, 0.42);
+        int c1 = ColorUtil.vivid(preset.color1, 0.12);
+        int c2 = ColorUtil.vivid(preset.color2, 0.12);
         double swirlVal = (prof.behavior == FireworkPhysicsProfile.Behavior.SWIRL_BEE)
                 ? (preset.family == FireworkFamily.BEES || preset.family == FireworkFamily.SWARM ? 0.085 : 0.048)
                 : 0.0;
@@ -106,7 +116,7 @@ public final class FireworkPhysicsEngine {
                 || preset.family == FireworkFamily.BALL_IN_BALL) {
             int innerCount = Math.max(24, count / 2);
             List<double[]> innerDirs = FireworkShapes.sphere(innerCount, RANDOM);
-            int innerCol = ColorUtil.vivid(preset.family == FireworkFamily.CHRYSANTHEMUM ? 0xFFF4D6 : preset.color2, 0.45);
+            int innerCol = ColorUtil.vivid(preset.family == FireworkFamily.CHRYSANTHEMUM ? 0xFFF4D6 : preset.color2, 0.15);
             emitStarWave(origin, innerDirs, yawDeg, speedBase * 0.46, prof, dragBase, gravBase * 0.85, 0.0,
                     (int) (life * 0.78), innerCol, 0xFFFFFF, ColorMode.SOLID, null, fx,
                     0, false, false, 0.82, false);
@@ -186,8 +196,8 @@ public final class FireworkPhysicsEngine {
             boolean sound, Minecraft client) {
         int pulses = preset.family == FireworkFamily.MINE ? 3 : 22;
         int interval = preset.family == FireworkFamily.MINE ? 2 : 2;
-        int c1 = ColorUtil.vivid(preset.color1, 0.42);
-        int c2 = ColorUtil.vivid(preset.color2, 0.42);
+        int c1 = ColorUtil.vivid(preset.color1, 0.12);
+        int c2 = ColorUtil.vivid(preset.color2, 0.12);
         int perPulse = preset.family == FireworkFamily.MINE ? 42 : 12;
         double dragBase = adjustDrag(prof.linearDrag, fx.drag);
         double gravBase = prof.gravity * fx.gravity;
@@ -250,6 +260,21 @@ public final class FireworkPhysicsEngine {
         int headInterval = trackedNow >= 24000 ? 3 : trackedNow >= 14000 ? 2 : 1;
         boolean shaders = FireworkShaderState.active();
         double headroom = trackedNow > 32000 ? 0.25 : (trackedNow > 22000 ? 0.55 : 1.0);
+        boolean optA = OPT_V5_A;
+        Camera cam = (optA && client.gameRenderer != null) ? client.gameRenderer.getMainCamera() : null;
+        boolean hasCam = cam != null;
+        double camX = 0.0, camY = 0.0, camZ = 0.0;
+        double fwdX = 0.0, fwdY = 0.0, fwdZ = 1.0;
+        if (hasCam) {
+            Vec3 cPos = cam.position();
+            Vec3 fwd = Vec3.directionFromRotation(cam.xRot(), cam.yRot());
+            camX = cPos.x;
+            camY = cPos.y;
+            camZ = cPos.z;
+            fwdX = fwd.x;
+            fwdY = fwd.y;
+            fwdZ = fwd.z;
+        }
         List<ActiveStar> spawnedSubStars = null;
 
         for (int i = STARS.size() - 1; i >= 0; i--) {
@@ -308,9 +333,9 @@ public final class FireworkPhysicsEngine {
             float g = ((curRgb >> 8) & 0xFF) / 255f;
             float b = (curRgb & 0xFF) / 255f;
 
-            // Incandescent white-hot ignition blend on early burst ticks
+            // Incandescent white-hot ignition blend on early burst ticks (restrained to preserve colour saturation)
             if (st.age <= 4) {
-                double hot = (5 - st.age) * (shaders ? 0.05 : 0.09) * Math.min(1.5, st.brightness);
+                double hot = (5 - st.age) * (shaders ? 0.03 : 0.05) * Math.min(1.4, st.brightness);
                 r = (float) Math.min(1.0, r + (1.0 - r) * hot);
                 g = (float) Math.min(1.0, g + (0.98 - g) * hot);
                 b = (float) Math.min(1.0, b + (0.88 - b) * hot);
@@ -334,75 +359,182 @@ public final class FireworkPhysicsEngine {
             double headSize = Math.max(0.4, Math.min(4.0, st.size * (0.78 + 0.28 * st.brightness) * (lifeT > 0.75 ? 0.72 : 1.0)));
 
             if (shaders) {
-                headSize *= 0.80;
+                headSize *= 0.88;
             } else if (st.spherical && st.age <= 6) {
                 headSize *= 1.0 + (7 - st.age) * 0.026;
             } else if (st.age > 6) {
                 headSize *= 0.92;
             }
 
-            // Spawn fullbright star head particle with smooth velocity interpolation
-            boolean emitHead = st.age == 1 || st.strobeFreq > 0
-                    || (st.age + i) % headInterval == 0;
-            if (emitHead && (!hold || alpha > 0.3f)) {
-                // Increase colour separation at the same peak channel. Neutral sparks stay neutral.
+            if (optA) {
                 float peak = Math.max(r, Math.max(g, b));
                 r = enhanceStarChroma(r, peak);
                 g = enhanceStarChroma(g, peak);
                 b = enhanceStarChroma(b, peak);
-                int headRgb = toRgbInt(r, g, b);
-                Runner.spawnTracked(
-                        Runner.fireworkDust(headRgb, headSize),
-                        px, py, pz, st.x, st.y, st.z,
-                        r, g, b, alpha,
-                        st.vx * 0.75, st.vy * 0.75, st.vz * 0.75,
-                        3, Kind.HEAD, 0, true);
+                float newPeak = Math.max(r, Math.max(g, b));
+                if (newPeak > 0.05f && newPeak < 0.98f) {
+                    float lift = Math.min(1.22f, 0.98f / newPeak);
+                    r = Math.min(1.0f, r * lift);
+                    g = Math.min(1.0f, g * lift);
+                    b = Math.min(1.0f, b * lift);
+                }
+                float headOpacity = shaders ? 0.96f : 1.0f;
+                float visAlpha = (hold && alpha <= 0.3f) ? 0.0f : alpha * headOpacity;
+                float persistentSize = (float) Math.min(4.0, headSize * 1.06);
+                if (st.headParticle == null || !st.headParticle.isAlive()) {
+                    st.headParticle = Runner.spawnPersistentHead(
+                            px, py, pz, r, g, b, visAlpha, persistentSize, st.maxAge + 8);
+                    if (st.headParticle instanceof FireworkParticleAccess acc) {
+                        acc.particlepanel$updateHeadPos(st.x, st.y, st.z);
+                    }
+                } else {
+                    if (st.headParticle instanceof FireworkParticleAccess acc) {
+                        acc.particlepanel$updateHeadPos(st.x, st.y, st.z);
+                    }
+                    if (st.headParticle instanceof FireworkQuadAccess quad) {
+                        quad.particlepanel$setVisuals(r, g, b, visAlpha, persistentSize);
+                    }
+                }
                 if (!shaders && (st.age == 1
                         || (st.strobeFreq > 0.0 && alpha > 0.85f && RANDOM.nextFloat() < 0.28f))) {
                     Runner.spawnTracked(
-                            ParticleCatalog.FIREWORK.create(headRgb, 1.0),
+                            ParticleCatalog.FIREWORK.create(toRgbInt(r, g, b), 1.0),
                             st.x, st.y, st.z, st.x, st.y, st.z,
                             0.45f + 0.55f * r, 0.45f + 0.55f * g, 0.45f + 0.55f * b, 0.92f,
                             st.vx * 0.25, st.vy * 0.25, st.vz * 0.25,
                             5, null, 0, true);
                 }
-            }
 
-            // Sub-stepped physical ember trail along (px,py,pz) -> (x,y,z)
-            double effTrail = st.trailRate * headroom;
-            if (effTrail > 0.02 && (!hold || RANDOM.nextFloat() < 0.4f)) {
-                double stepDist = Math.sqrt(st.vx * st.vx + st.vy * st.vy + st.vz * st.vz);
-                int subSteps = Math.max(1, Math.min(3, (int) Math.ceil(stepDist * 1.45 * effTrail)));
-                int trailRgb;
-                if (st.trailWarmGold) {
-                    trailRgb = ColorUtil.lerp(0xFFE7A8, 0xFF8C24, Math.min(1.0, lifeT * 0.85));
-                } else {
-                    trailRgb = ColorUtil.lerp(curRgb, 0xFFD99A, 0.35);
-                }
-                float tr = ((trailRgb >> 16) & 0xFF) / 255f;
-                float tg = ((trailRgb >> 8) & 0xFF) / 255f;
-                float tb = (trailRgb & 0xFF) / 255f;
-                int tLife = Math.max(6, (int) Math.round(st.trailLife * (1.0 - lifeT * 0.45)));
-                for (int s = 0; s < subSteps; s++) {
-                    if (s > 0 && effTrail < 0.85 && RANDOM.nextDouble() > effTrail) {
-                        continue;
+                // Distance-accumulated ember trail with area-preserving LOD & behind-camera throttling
+                double effTrail = st.trailRate * headroom;
+                if (effTrail > 0.02 && (!hold || RANDOM.nextFloat() < 0.4f)) {
+                    double stepDist = Math.sqrt(st.vx * st.vx + st.vy * st.vy + st.vz * st.vz);
+                    double distLod = 1.0;
+                    boolean behindCam = false;
+                    if (hasCam) {
+                        double dx = st.x - camX;
+                        double dy = st.y - camY;
+                        double dz = st.z - camZ;
+                        double camDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                        if (camDist > 45.0) {
+                            distLod = Math.min(2.1, 1.0 + (camDist - 45.0) / 55.0);
+                        }
+                        double dot = dx * fwdX + dy * fwdY + dz * fwdZ;
+                        behindCam = dot < -8.0;
                     }
-                    double frac = (s + 0.5) / subSteps;
-                    double tx = px + (st.x - px) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
-                    double ty = py + (st.y - py) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
-                    double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
-
-                    double tSize = Math.max(shaders ? 0.38 : 0.55,
-                            Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
-                    double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
-                    double tvy = st.vy * 0.14 - 0.015;
-                    double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
+                    double areaComp = Math.sqrt(distLod) * 1.06;
+                    if (behindCam) {
+                        distLod *= 3.0;
+                    }
+                    double rateClamped = Math.max(0.45, Math.min(1.0, effTrail));
+                    double spacing = (0.32 / rateClamped) * distLod;
+                    st.trailAccum += stepDist;
+                    int emitCount = Math.min(3, (int) (st.trailAccum / spacing));
+                    if (emitCount > 0) {
+                        st.trailAccum -= emitCount * spacing;
+                        if (st.trailAccum > spacing) {
+                            st.trailAccum = spacing * 0.5;
+                        }
+                        int trailRgb;
+                        if (st.trailWarmGold) {
+                            trailRgb = ColorUtil.lerp(0xFFE7A8, 0xFF8C24, Math.min(1.0, lifeT * 0.85));
+                        } else {
+                            trailRgb = ColorUtil.lerp(curRgb, 0xFFE0A8, 0.14);
+                        }
+                        float tr = ((trailRgb >> 16) & 0xFF) / 255f;
+                        float tg = ((trailRgb >> 8) & 0xFF) / 255f;
+                        float tb = (trailRgb & 0xFF) / 255f;
+                        int tLife = Math.max(5, (int) Math.round(st.trailLife * 0.86 * (1.0 - lifeT * 0.45)));
+                        for (int s = 0; s < emitCount; s++) {
+                            double frac = (s + 0.5) / emitCount;
+                            double tx = px + (st.x - px) * frac + (RANDOM.nextDouble() - 0.5) * 0.05;
+                            double ty = py + (st.y - py) * frac + (RANDOM.nextDouble() - 0.5) * 0.05;
+                            double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.05;
+                            double tSize = Math.max(shaders ? 0.38 : 0.55,
+                                    Math.min(3.6, headSize * (0.48 + 0.18 * RANDOM.nextDouble()) * areaComp));
+                            double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
+                            double tvy = st.vy * 0.14 - 0.015;
+                            double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
+                            Runner.spawnTracked(
+                                    Runner.fireworkDust(trailRgb, tSize),
+                                    tx, ty, tz, tx, ty, tz,
+                                    tr, tg, tb, 0.95f,
+                                    tvx, tvy, tvz,
+                                    tLife, st.trailWarmGold ? Kind.GOLD : Kind.EMBER, 0, true);
+                        }
+                    }
+                }
+            } else {
+                // Spawn fullbright star head particle with smooth velocity interpolation
+                boolean emitHead = st.age == 1 || st.strobeFreq > 0
+                        || (st.age + i) % headInterval == 0;
+                if (emitHead && (!hold || alpha > 0.3f)) {
+                    // Increase colour separation at the same peak channel. Neutral sparks stay neutral.
+                    float peak = Math.max(r, Math.max(g, b));
+                    r = enhanceStarChroma(r, peak);
+                    g = enhanceStarChroma(g, peak);
+                    b = enhanceStarChroma(b, peak);
+                    float newPeak = Math.max(r, Math.max(g, b));
+                    if (newPeak > 0.05f && newPeak < 0.98f) {
+                        float lift = Math.min(1.22f, 0.98f / newPeak);
+                        r = Math.min(1.0f, r * lift);
+                        g = Math.min(1.0f, g * lift);
+                        b = Math.min(1.0f, b * lift);
+                    }
+                    int headRgb = toRgbInt(r, g, b);
                     Runner.spawnTracked(
-                            Runner.fireworkDust(trailRgb, tSize),
-                            tx, ty, tz, tx, ty, tz,
-                            tr, tg, tb, 0.95f,
-                            tvx, tvy, tvz,
-                            tLife, st.trailWarmGold ? Kind.GOLD : Kind.EMBER, 0, true);
+                            Runner.fireworkDust(headRgb, headSize),
+                            px, py, pz, st.x, st.y, st.z,
+                            r, g, b, alpha,
+                            st.vx * 0.75, st.vy * 0.75, st.vz * 0.75,
+                            3, Kind.HEAD, 0, true);
+                    if (!shaders && (st.age == 1
+                            || (st.strobeFreq > 0.0 && alpha > 0.85f && RANDOM.nextFloat() < 0.28f))) {
+                        Runner.spawnTracked(
+                                ParticleCatalog.FIREWORK.create(headRgb, 1.0),
+                                st.x, st.y, st.z, st.x, st.y, st.z,
+                                0.45f + 0.55f * r, 0.45f + 0.55f * g, 0.45f + 0.55f * b, 0.92f,
+                                st.vx * 0.25, st.vy * 0.25, st.vz * 0.25,
+                                5, null, 0, true);
+                    }
+                }
+
+                // Sub-stepped physical ember trail along (px,py,pz) -> (x,y,z)
+                double effTrail = st.trailRate * headroom;
+                if (effTrail > 0.02 && (!hold || RANDOM.nextFloat() < 0.4f)) {
+                    double stepDist = Math.sqrt(st.vx * st.vx + st.vy * st.vy + st.vz * st.vz);
+                    int subSteps = Math.max(1, Math.min(3, (int) Math.ceil(stepDist * 1.45 * effTrail)));
+                    int trailRgb;
+                    if (st.trailWarmGold) {
+                        trailRgb = ColorUtil.lerp(0xFFE7A8, 0xFF8C24, Math.min(1.0, lifeT * 0.85));
+                    } else {
+                        trailRgb = ColorUtil.lerp(curRgb, 0xFFE0A8, 0.14);
+                    }
+                    float tr = ((trailRgb >> 16) & 0xFF) / 255f;
+                    float tg = ((trailRgb >> 8) & 0xFF) / 255f;
+                    float tb = (trailRgb & 0xFF) / 255f;
+                    int tLife = Math.max(6, (int) Math.round(st.trailLife * (1.0 - lifeT * 0.45)));
+                    for (int s = 0; s < subSteps; s++) {
+                        if (s > 0 && effTrail < 0.85 && RANDOM.nextDouble() > effTrail) {
+                            continue;
+                        }
+                        double frac = (s + 0.5) / subSteps;
+                        double tx = px + (st.x - px) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
+                        double ty = py + (st.y - py) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
+                        double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
+
+                        double tSize = Math.max(shaders ? 0.38 : 0.55,
+                                Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
+                        double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
+                        double tvy = st.vy * 0.14 - 0.015;
+                        double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
+                        Runner.spawnTracked(
+                                Runner.fireworkDust(trailRgb, tSize),
+                                tx, ty, tz, tx, ty, tz,
+                                tr, tg, tb, 0.95f,
+                                tvx, tvy, tvz,
+                                tLife, st.trailWarmGold ? Kind.GOLD : Kind.EMBER, 0, true);
+                    }
                 }
             }
 
@@ -417,6 +549,11 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void removeStar(int i) {
+        ActiveStar dead = STARS.get(i);
+        if (dead.headParticle != null) {
+            dead.headParticle.remove();
+            dead.headParticle = null;
+        }
         int last = STARS.size() - 1;
         if (last != i) STARS.set(i, STARS.get(last));
         STARS.remove(last);
@@ -429,8 +566,8 @@ public final class FireworkPhysicsEngine {
         double yawRad = Math.toRadians(yawDeg);
         double cosY = Math.cos(yawRad);
         double sinY = Math.sin(yawRad);
-        int c1 = ColorUtil.vivid(preset.color1, 0.42);
-        int c2 = ColorUtil.vivid(preset.color2, 0.42);
+        int c1 = ColorUtil.vivid(preset.color1, 0.12);
+        int c2 = ColorUtil.vivid(preset.color2, 0.12);
         double dragBase = adjustDrag(prof.linearDrag, fx.drag);
         double gravBase = prof.gravity * fx.gravity;
         int life = clampInt((int) Math.round(prof.starLife * lf), 30, 260);
@@ -504,11 +641,11 @@ public final class FireworkPhysicsEngine {
                 starCol1 = frames.get(0).rgb;
                 starCol2 = frames.get(frames.size() - 1).rgb;
             } else if (colorMode == ColorMode.RAINBOW) {
-                starCol1 = ColorUtil.hsv((i + 0.5) / n * 360.0 + RANDOM.nextDouble() * 18.0, 0.90, 1.0);
-                starCol2 = ColorUtil.vivid(starCol1, 0.35);
+                starCol1 = ColorUtil.hsv((i + 0.5) / n * 360.0 + RANDOM.nextDouble() * 18.0, 0.92, 1.0);
+                starCol2 = ColorUtil.vivid(starCol1, 0.10);
             } else if (colorMode == ColorMode.GRADIENT) {
-                starCol1 = ColorUtil.vivid(ColorUtil.lerp(c1, c2, (i + 0.5) / n), 0.42);
-                starCol2 = ColorUtil.vivid(c2, 0.35);
+                starCol1 = ColorUtil.vivid(ColorUtil.lerp(c1, c2, (i + 0.5) / n), 0.12);
+                starCol2 = ColorUtil.vivid(c2, 0.10);
             } else {
                 starCol1 = c1;
                 starCol2 = c2;
@@ -573,7 +710,7 @@ public final class FireworkPhysicsEngine {
             child.vx = parent.vx * 0.25 + d[0] * speed;
             child.vy = parent.vy * 0.25 + d[1] * speed + 0.08;
             child.vz = parent.vz * 0.25 + d[2] * speed;
-            child.baseRgb1 = ColorUtil.vivid(childCol, 0.45);
+            child.baseRgb1 = ColorUtil.vivid(childCol, 0.12);
             child.baseRgb2 = parent.baseRgb1;
             child.linearDrag = 0.915;
             child.quadDrag = 0.032;
@@ -611,7 +748,7 @@ public final class FireworkPhysicsEngine {
     private static void spawnIgnitionFlash(double[] origin, double scaleNorm, int accentColor, double brightness) {
         boolean shaders = FireworkShaderState.active();
         int coreCount = Math.max(8, Math.min(20, (int) Math.round(14 * brightness)));
-        int warmCore = ColorUtil.lerp(0xFFFFFF, ColorUtil.vivid(accentColor, 0.45), shaders ? 0.78 : 0.25);
+        int warmCore = ColorUtil.lerp(0xFFFFFF, ColorUtil.vivid(accentColor, 0.15), shaders ? 0.78 : 0.25);
         float cr = ((warmCore >> 16) & 0xFF) / 255f;
         float cg = ((warmCore >> 8) & 0xFF) / 255f;
         float cb = (warmCore & 0xFF) / 255f;
@@ -639,11 +776,13 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void spawnShockwave(double[] origin, double scaleNorm, int accentColor, double brightness) {
-        int ringCount = Math.max(18, Math.min(40, (int) Math.round(28 * brightness)));
-        int col = ColorUtil.lerp(0xFFFBE6, ColorUtil.vivid(accentColor, 0.4), 0.3);
+        int base = OPT_V5_A ? 20 : 28;
+        int ringCount = Math.max(14, Math.min(40, (int) Math.round(base * brightness)));
+        int col = ColorUtil.lerp(0xFFFBE6, ColorUtil.vivid(accentColor, 0.12), 0.3);
         float cr = ((col >> 16) & 0xFF) / 255f;
         float cg = ((col >> 8) & 0xFF) / 255f;
         float cb = (col & 0xFF) / 255f;
+        double ringSize = OPT_V5_A ? 1.8 : 1.6;
         double spd = 1.85 * Math.pow(scaleNorm, 0.6);
         for (int i = 0; i < ringCount; i++) {
             double a = (i / (double) ringCount) * Math.PI * 2.0;
@@ -651,7 +790,7 @@ public final class FireworkPhysicsEngine {
             double vz = Math.sin(a) * spd;
             double vy = (RANDOM.nextDouble() - 0.5) * 0.08;
             Runner.spawnTracked(
-                    Runner.fireworkDust(col, 1.6),
+                    Runner.fireworkDust(col, ringSize),
                     origin[0], origin[1], origin[2], origin[0], origin[1], origin[2],
                     cr, cg, cb, 0.95f, vx, vy, vz, 10,
                     Kind.RING, 0, true);
@@ -659,7 +798,9 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void spawnBurstSmoke(double[] origin, double scaleNorm, double smokeMult) {
-        int count = (int) Math.round(28 * smokeMult);
+        int base = OPT_V5_A ? 20 : 28;
+        int count = (int) Math.round(base * smokeMult);
+        double smokeSize = OPT_V5_A ? 3.1 : 2.8;
         for (int i = 0; i < count; i++) {
             double a = RANDOM.nextDouble() * Math.PI * 2.0;
             double b = RANDOM.nextDouble() * 2.0 - 1.0;
@@ -669,7 +810,7 @@ public final class FireworkPhysicsEngine {
             double oy = b * rad;
             double oz = Math.sin(a) * r * rad;
             Runner.spawnTracked(
-                    ParticleCatalog.WHITE_SMOKE.create(0xC0B8A8, 2.8),
+                    ParticleCatalog.WHITE_SMOKE.create(0xC0B8A8, smokeSize),
                     origin[0] + ox, origin[1] + oy, origin[2] + oz,
                     origin[0], origin[1], origin[2],
                     0.75f, 0.72f, 0.68f, 0.62f,
@@ -680,7 +821,8 @@ public final class FireworkPhysicsEngine {
 
     private static void spawnBurstDebris(double[] origin, double scaleNorm, int life, int color,
             double debrisMult, double gravityMult, double brightness) {
-        int count = (int) Math.round(48 * debrisMult);
+        int base = OPT_V5_A ? 32 : 48;
+        int count = (int) Math.round(base * debrisMult);
         if (count <= 0) {
             return;
         }
@@ -691,6 +833,7 @@ public final class FireworkPhysicsEngine {
         float cr = ((col >> 16) & 0xFF) / 255f;
         float cg = ((col >> 8) & 0xFF) / 255f;
         float cb = (col & 0xFF) / 255f;
+        double debSize = Math.min(1.85, (OPT_V5_A ? 1.24 : 1.15) * Math.min(1.4, brightness));
         for (int i = 0; i < count; i++) {
             double a = RANDOM.nextDouble() * Math.PI * 2.0;
             double b = RANDOM.nextDouble() * 2.0 - 1.0;
@@ -700,7 +843,7 @@ public final class FireworkPhysicsEngine {
             double vy = b * spd;
             double vz = Math.sin(a) * ring * spd;
             Runner.spawnTracked(
-                    Runner.fireworkDust(col, Math.min(1.8, 1.15 * Math.min(1.4, brightness))),
+                    Runner.fireworkDust(col, debSize),
                     origin[0], origin[1], origin[2], origin[0], origin[1], origin[2],
                     cr, cg, cb, 0.92f, vx, vy, vz, debLife, Kind.DEBRIS, g, true);
         }
@@ -824,7 +967,7 @@ public final class FireworkPhysicsEngine {
     }
 
     private static float enhanceStarChroma(float channel, float peak) {
-        return Math.max(0.0f, peak - (peak - channel) * 1.12f);
+        return Math.max(0.0f, peak - (peak - channel) * 1.18f);
     }
 
     private static int toRgbInt(float r, float g, float b) {
@@ -875,6 +1018,8 @@ public final class FireworkPhysicsEngine {
         List<ColorFrame> frames;
         boolean isSubStar;
         boolean spherical;
+        net.minecraft.client.particle.Particle headParticle;
+        double trailAccum = 0.18;
     }
 
     private record ScheduledAction(long dueTick, Runnable action) {

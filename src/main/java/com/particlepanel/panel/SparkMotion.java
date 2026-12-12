@@ -10,8 +10,8 @@ import com.noone.particleex.util.ParticleStruct;
  * relative to the previous tick and synchronizes colour after the normal particle tick.
  * Retain those semantics (including dx at ignition) without generating a class per velocity.
  */
-final class SparkMotion implements IExecutable {
-    enum Kind { HEAD, GOLD, EMBER, RING, DEBRIS, CRACKLE, CORE, GLOW, SMOKE }
+public final class SparkMotion implements IExecutable {
+    public enum Kind { HEAD, GOLD, EMBER, RING, DEBRIS, CRACKLE, CORE, GLOW, SMOKE }
 
     private final ParticleStruct data = new ParticleStruct();
     private final Kind kind;

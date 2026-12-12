@@ -135,7 +135,13 @@ public final class ShowRunner {
 
                 rocket.advance(p0, segDx, segDy, segDz);
                 // Keep the core overlapping even during the fastest part of the ascent.
-                int subSteps = Math.max(1, Math.min(96, (int) Math.ceil(segDist / 0.105)));
+                boolean optA = FireworkPhysicsEngine.OPT_V5_A;
+                double trailSpacing = optA ? 0.18 : 0.105;
+                int maxSub = optA ? 48 : 96;
+                int subSteps = Math.max(1, Math.min(maxSub, (int) Math.ceil(segDist / trailSpacing)));
+                float coreStart = optA ? 1.56f : 1.48f;
+                float coreEnd = optA ? 0.90f : 0.85f;
+                int sparkMod = optA ? 4 : 6;
                 for (int sub = 1; sub <= subSteps; sub++) {
                     double frac = sub / (double) subSteps;
                     double tx = p0[0] + segDx * frac + (RANDOM.nextDouble() - 0.5) * 0.035;
@@ -148,11 +154,11 @@ public final class ShowRunner {
                             segDx * 0.035 + (RANDOM.nextDouble() - 0.5) * 0.014,
                             segDy * 0.035 - 0.012,
                             segDz * 0.035 + (RANDOM.nextDouble() - 0.5) * 0.014,
-                            15, 1.48f, 0.85f,
+                            15, coreStart, coreEnd,
                             0.86f, 0.006f, 0.0f, 0.0f,
                             0.975f, 0.928f, 0.865f, 0.32f, 0.12f, 0.04f,
                             true);
-                    if (sub % 6 == 0) {
+                    if (sub % sparkMod == 0) {
                         Runner.spawnBallisticDust(
                                 tx + (RANDOM.nextDouble() - 0.5) * 0.14,
                                 ty + (RANDOM.nextDouble() - 0.5) * 0.14,
@@ -408,10 +414,14 @@ public final class ShowRunner {
             // segment alive and interpolate its two ends in lockstep with the bright tip.
             double[] first = GizmoMath.evalParabola(from, to, 1 - Math.pow(1 - 1.0 / (end - start), 1.85));
             double step = Math.hypot(first[1] - from[1], Math.hypot(first[0] - from[0], first[2] - from[2]));
-            lead = new Particle[1 + Math.min(96, (int) Math.ceil(step / 0.11))];
+            boolean optA = FireworkPhysicsEngine.OPT_V5_A;
+            double leadSpacing = optA ? 0.19 : 0.11;
+            int maxLead = optA ? 48 : 96;
+            float trailLeadSize = optA ? 1.54f : 1.45f;
+            lead = new Particle[1 + Math.min(maxLead, (int) Math.ceil(step / leadSpacing))];
             for (int i = 0; i < lead.length; i++) {
                 lead[i] = Runner.spawnPersistentHead(from[0], from[1], from[2],
-                        1f, 0.96f, 0.82f, 1f, i == 0 ? 2.25f : 1.45f, end - start + 4);
+                        1f, 0.96f, 0.82f, 1f, i == 0 ? 2.25f : trailLeadSize, end - start + 4);
             }
         }
 
