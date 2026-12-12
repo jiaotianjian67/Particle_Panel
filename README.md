@@ -273,9 +273,11 @@ src/main/java/com/particlepanel/
 ## 📦 前置模组与致谢
 
 - **核心前置模组**：[**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock)（作者：`noone89`，基于 CC0 协议原模组 *AnotherColorBlock* 的社区维护版，采用 **GNU GPL-3.0** 协议）  
-  ParticlePanel 并非独立粒子渲染引擎——所有粒子的实际生成与表达式求值均直接调用 `AnotherColorBlock` 的 `ParticleUtil` 与表达式系统，未复制或重打包前置模组源码。请务必前往原仓库支持或下载匹配版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
+  ParticlePanel 并非独立粒子渲染引擎——所有粒子的实际生成与渲染管线均直接依托 `AnotherColorBlock` 的 `ParticleUtil` 等基础能力构建，未复制或重打包前置模组源码。请务必前往原仓库支持或下载匹配版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
+- **物理与视觉参考**：[**TianKong-y/DynFirework**](https://github.com/TianKong-y/DynFirework)（采用 **GNU GPL-3.0** 协议）
+  本模组 `1.8.x` 系列的真实烟花动力学参考（二次空气阻力/终端速度重力垂坠、高光全亮黑体冷却尾迹、Crossette/Crackle/Strobe 等烟花物理学行为设计）灵感源自开源项目 `DynFirework`，并在本项目中以干净的 Java 原生实现重新构建；感谢原作者的探索与开源贡献。
 - **依赖框架**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **开源协议**：本项目以 **[GNU GPL-3.0](LICENSE)** 协议开源，与前置模组 `AnotherColorBlock` 的 GPL-3.0 协议完全兼容；本项目与 `noone89`、原 CC0 作品作者及 Mojang Studios 均无任何隶属、赞助或认可关系。
+- **开源协议**：本项目以 **[GNU GPL-3.0](LICENSE)** 协议开源，与前置模组 `AnotherColorBlock` 及参考项目 `DynFirework` 的 GPL-3.0 协议完全兼容；本项目与 `noone89`、`DynFirework` 作者、原 CC0 作品作者及 Mojang Studios 均无任何隶属、赞助或认可关系。
 
 ### 🤝 贡献者 / Contributors
 

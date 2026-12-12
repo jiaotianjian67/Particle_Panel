@@ -29,12 +29,14 @@ public final class UiAnimator {
     private static int clickX = -9999;
     private static int clickY = -9999;
     private static long clickNs;
+    private static boolean anyMovedThisFrame;
 
     private UiAnimator() {
     }
 
     /** Advances the animation clock once per rendered GUI frame. */
     public static void beginFrame() {
+        anyMovedThisFrame = false;
         long now = System.nanoTime();
         if (lastNs != 0L) {
             float raw = (now - lastNs) / 1_000_000_000.0f;
@@ -56,6 +58,10 @@ public final class UiAnimator {
 
     public static float dt() {
         return dt;
+    }
+
+    public static boolean hadActiveAnimations() {
+        return anyMovedThisFrame || (clickNs != 0L && (System.nanoTime() - clickNs) <= 170_000_000L);
     }
 
     /** Clears all cached animation state (called when closing editor screens). */
@@ -100,6 +106,7 @@ public final class UiAnimator {
     public static float smooth(String key, float target, float speed, float initial) {
         Entry e = VALUES.get(key);
         if (e == null) {
+            anyMovedThisFrame |= Math.abs(target - initial) >= 0.0008f;
             VALUES.put(key, new Entry(initial, frameSeq));
             return initial;
         }
@@ -110,6 +117,7 @@ public final class UiAnimator {
         }
         float factor = 1.0f - (float) Math.exp(-speed * dt);
         e.value += (target - e.value) * factor;
+        anyMovedThisFrame = true;
         return e.value;
     }
 

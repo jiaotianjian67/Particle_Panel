@@ -2,6 +2,7 @@
 // Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.panel;
 
+import com.particlepanel.panel.SparkMotion.Kind;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -12,9 +13,9 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 
 /**
- * 20 TPS ballistic firework simulation engine with quadratic aerodynamic drag, terminal-velocity
- * gravity drop, sub-stepped ember trails, incandescent blackbody cooling, mid-air Crossette splits,
- * Crackle micro-pops, async Strobe stars, and blinding core flashes.
+ * Shell dynamics inspired by <a href="https://github.com/TianKong-y/DynFirework">TianKong-y/DynFirework</a>.
+ * Keep the original star sampling and lifetime curves. Only the execution of the per-spark
+ * motion formulas changes, so short-lived, overlapping star heads retain their brightness.
  */
 public final class FireworkPhysicsEngine {
     private static final int MAX_ACTIVE_STARS = 4800;
@@ -239,14 +240,14 @@ public final class FireworkPhysicsEngine {
         double headroom = trackedNow > 32000 ? 0.25 : (trackedNow > 22000 ? 0.55 : 1.0);
         List<ActiveStar> spawnedSubStars = null;
 
-        for (Iterator<ActiveStar> it = STARS.iterator(); it.hasNext(); ) {
-            ActiveStar st = it.next();
+        for (int i = STARS.size() - 1; i >= 0; i--) {
+            ActiveStar st = STARS.get(i);
             st.age++;
             if (st.age > st.maxAge) {
                 if (st.crackle && !st.isSubStar && trackedNow < Runner.MAX_TRACKED - 400) {
                     spawnCrackleBurst(st);
                 }
-                it.remove();
+                removeStar(i);
                 continue;
             }
 
@@ -284,7 +285,7 @@ public final class FireworkPhysicsEngine {
                     spawnedSubStars = new ArrayList<>(16);
                 }
                 createCrossetteChildren(st, spawnedSubStars);
-                it.remove();
+                removeStar(i);
                 continue;
             }
 
@@ -305,9 +306,11 @@ public final class FireworkPhysicsEngine {
 
             // Cooling fade at final 25% of lifetime + optional Strobe modulation
             float alpha = lifeT > 0.72 ? (float) Math.max(0.08, 1.0 - (lifeT - 0.72) / 0.28) : 1.0f;
+            boolean hold = false;
             if (st.strobeFreq > 0.0) {
                 double sWave = 0.5 + 0.5 * Math.sin(st.age * st.strobeFreq + st.strobePhase);
                 if (sWave < 0.34) {
+                    hold = true;
                     alpha *= 0.18f;
                 } else {
                     r = Math.min(1.0f, r * 1.15f + 0.15f);
@@ -320,30 +323,27 @@ public final class FireworkPhysicsEngine {
             double headSize = Math.max(0.4, Math.min(4.0, st.size * (0.78 + 0.28 * st.brightness) * (lifeT > 0.75 ? 0.72 : 1.0)));
 
             // Spawn fullbright star head particle with smooth velocity interpolation
-            if (!st.strobeHold() || alpha > 0.3f) {
-                String headExpr = String.format(java.util.Locale.ROOT,
-                        "vx=%.4f;vy=%.4f;vz=%.4f;alpha=max(0,%.3f*(1-t*0.35))",
-                        st.vx * 0.75, st.vy * 0.75, st.vz * 0.75, alpha);
+            if (!hold || alpha > 0.3f) {
                 Runner.spawnTracked(
                         ParticleCatalog.DUST.create(headRgb, headSize),
                         px, py, pz, st.x, st.y, st.z,
                         r, g, b, alpha,
                         st.vx * 0.75, st.vy * 0.75, st.vz * 0.75,
-                        3, headExpr, true);
+                        3, Kind.HEAD, 0, true);
                 if (st.age <= 3 || (st.strobeFreq > 0.0 && alpha > 0.85f && RANDOM.nextFloat() < 0.28f)) {
                     Runner.spawnTracked(
                             ParticleCatalog.FIREWORK.create(headRgb, 1.0),
                             st.x, st.y, st.z, st.x, st.y, st.z,
                             1.0f, 1.0f, 1.0f, 1.0f,
                             st.vx * 0.25, st.vy * 0.25, st.vz * 0.25,
-                            5, "", true);
+                            5, null, 0, true);
                 }
             }
 
             // Sub-stepped physical ember trail along (px,py,pz) -> (x,y,z)
             double effTrail = st.trailRate * headroom;
-            if (effTrail > 0.02 && (!st.strobeHold() || RANDOM.nextFloat() < 0.4f)) {
-                double stepDist = Math.hypot(st.x - px, Math.hypot(st.y - py, st.z - pz));
+            if (effTrail > 0.02 && (!hold || RANDOM.nextFloat() < 0.4f)) {
+                double stepDist = Math.sqrt(st.vx * st.vx + st.vy * st.vy + st.vz * st.vz);
                 int subSteps = Math.max(1, Math.min(3, (int) Math.ceil(stepDist * 1.45 * effTrail)));
                 for (int s = 0; s < subSteps; s++) {
                     if (s > 0 && effTrail < 0.85 && RANDOM.nextDouble() > effTrail) {
@@ -365,23 +365,15 @@ public final class FireworkPhysicsEngine {
                     float tb = (trailRgb & 0xFF) / 255f;
                     int tLife = Math.max(6, (int) Math.round(st.trailLife * (1.0 - lifeT * 0.45)));
                     double tSize = Math.max(0.55, Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
-                    double fadeK = 1.0 / tLife;
                     double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
                     double tvy = st.vy * 0.14 - 0.015;
                     double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
-                    String colorCool = st.trailWarmGold
-                            ? "cr=max(0.32,cr*0.976);cg=max(0.11,cg*0.932);cb=max(0.03,cb*0.875);"
-                            : "cr=max(0.22,cr*0.968);cg=max(0.18,cg*0.958);cb=max(0.16,cb*0.950);";
-                    String trailExpr = String.format(java.util.Locale.ROOT,
-                            "vx=%.4f*pow(0.84,t);vy=%.4f*pow(0.84,t)-0.004*t;vz=%.4f*pow(0.84,t);"
-                                    + "%salpha=max(0,1-t*%.4f)",
-                            tvx, tvy, tvz, colorCool, fadeK);
                     Runner.spawnTracked(
                             ParticleCatalog.DUST.create(trailRgb, tSize),
                             tx, ty, tz, tx, ty, tz,
                             tr, tg, tb, 0.95f,
                             tvx, tvy, tvz,
-                            tLife, trailExpr, true);
+                            tLife, st.trailWarmGold ? Kind.GOLD : Kind.EMBER, 0, true);
                 }
             }
 
@@ -393,6 +385,12 @@ public final class FireworkPhysicsEngine {
         if (spawnedSubStars != null && !spawnedSubStars.isEmpty()) {
             STARS.addAll(spawnedSubStars);
         }
+    }
+
+    private static void removeStar(int i) {
+        int last = STARS.size() - 1;
+        if (last != i) STARS.set(i, STARS.get(last));
+        STARS.remove(last);
     }
 
     private static void spawnWaterfallCurtain(FireworkPreset preset, double[] origin, double scaleNorm, double yawDeg,
@@ -574,10 +572,7 @@ public final class FireworkPhysicsEngine {
                     st.x, st.y, st.z, st.x, st.y, st.z,
                     1.0f, 0.94f, 0.72f, 1.0f,
                     vx, vy, vz, 8,
-                    String.format(java.util.Locale.ROOT,
-                            "vx=%.3f*pow(0.76,t);vy=%.3f*pow(0.76,t)-0.01*t;vz=%.3f*pow(0.76,t);alpha=max(0,1-t*0.14)",
-                            vx, vy, vz),
-                    true);
+                    Kind.CRACKLE, 0, true);
         }
     }
 
@@ -598,14 +593,14 @@ public final class FireworkPhysicsEngine {
                     origin[0], origin[1], origin[2],
                     cr, cg, cb, 1.0f,
                     ox * 0.2, oy * 0.2, oz * 0.2,
-                    6, "vx=dx*0.18;vy=dy*0.18;vz=dz*0.18;alpha=max(0,1-t*0.18)", true);
+                    6, Kind.CORE, 0, true);
             if (i < 6) {
                 Runner.spawnTracked(
                         ParticleCatalog.GLOW.create(0xFFFFFF, 2.0),
                         origin[0] + ox * 0.5, origin[1] + oy * 0.5, origin[2] + oz * 0.5,
                         origin[0], origin[1], origin[2],
                         1.0f, 0.98f, 0.92f, 1.0f,
-                        0, 0, 0, 5, "alpha=max(0,1-t*0.22)", true);
+                        0, 0, 0, 5, Kind.GLOW, 0, true);
             }
         }
     }
@@ -626,10 +621,7 @@ public final class FireworkPhysicsEngine {
                     ParticleCatalog.DUST.create(col, 1.6),
                     origin[0], origin[1], origin[2], origin[0], origin[1], origin[2],
                     cr, cg, cb, 0.95f, vx, vy, vz, 10,
-                    String.format(java.util.Locale.ROOT,
-                            "vx=%.4f*pow(0.72,t);vy=%.4f*pow(0.72,t);vz=%.4f*pow(0.72,t);alpha=max(0,0.85*(1-t*0.11))",
-                            vx, vy, vz),
-                    true);
+                    Kind.RING, 0, true);
         }
     }
 
@@ -649,7 +641,7 @@ public final class FireworkPhysicsEngine {
                     origin[0], origin[1], origin[2],
                     0.75f, 0.72f, 0.68f, 0.62f,
                     ox * 0.025, 0.015, oz * 0.025, 72,
-                    "vx=0.0018;vy=0.014;vz=0.0008;alpha=max(0,0.58*(1-t*0.014))", false);
+                    Kind.SMOKE, 0, false);
         }
     }
 
@@ -661,6 +653,7 @@ public final class FireworkPhysicsEngine {
         }
         int debLife = Math.min(180, Math.max(45, life + 25));
         double g = 0.014 * gravityMult;
+        double speedScale = Math.pow(scaleNorm, 0.6);
         int col = ColorUtil.lerp(0xFFB45C, color, 0.25);
         float cr = ((col >> 16) & 0xFF) / 255f;
         float cg = ((col >> 8) & 0xFF) / 255f;
@@ -669,17 +662,14 @@ public final class FireworkPhysicsEngine {
             double a = RANDOM.nextDouble() * Math.PI * 2.0;
             double b = RANDOM.nextDouble() * 2.0 - 1.0;
             double ring = Math.sqrt(Math.max(0.0, 1.0 - b * b));
-            double spd = (0.35 + RANDOM.nextDouble() * 0.65) * Math.pow(scaleNorm, 0.6);
+            double spd = (0.35 + RANDOM.nextDouble() * 0.65) * speedScale;
             double vx = Math.cos(a) * ring * spd;
             double vy = b * spd;
             double vz = Math.sin(a) * ring * spd;
-            String expr = String.format(java.util.Locale.ROOT,
-                    "vx=%.4f*pow(0.92,t)+0.0008*t;vy=%.4f*pow(0.92,t)-%.5f*t;vz=%.4f*pow(0.92,t)+0.0004*t;alpha=max(0,1-t*%.5f)",
-                    vx, vy, g, vz, 1.0 / debLife);
             Runner.spawnTracked(
                     ParticleCatalog.DUST.create(col, Math.min(1.8, 1.15 * Math.min(1.4, brightness))),
                     origin[0], origin[1], origin[2], origin[0], origin[1], origin[2],
-                    cr, cg, cb, 0.92f, vx, vy, vz, debLife, expr, true);
+                    cr, cg, cb, 0.92f, vx, vy, vz, debLife, Kind.DEBRIS, g, true);
         }
     }
 
@@ -847,10 +837,6 @@ public final class FireworkPhysicsEngine {
         double strobePhase;
         List<ColorFrame> frames;
         boolean isSubStar;
-
-        boolean strobeHold() {
-            return this.strobeFreq > 0.0 && (0.5 + 0.5 * Math.sin(this.age * this.strobeFreq + this.strobePhase)) < 0.34;
-        }
     }
 
     private record ScheduledAction(long dueTick, Runnable action) {

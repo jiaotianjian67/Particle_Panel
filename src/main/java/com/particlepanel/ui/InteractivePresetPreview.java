@@ -21,7 +21,6 @@ import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -101,6 +100,7 @@ public final class InteractivePresetPreview {
         }
     }
 
+    private static final BatchedQuadRenderState.Builder GLOW = new BatchedQuadRenderState.Builder(512);
     private static LinearDynamicTexture glowTexture;
     private static boolean glowRegistered;
     private static double frameNowSec;
@@ -219,6 +219,7 @@ public final class InteractivePresetPreview {
 
         drawFloorRing(g, (int) Math.round(cx), (int) Math.round(cy), yaw, pitch, scalePx, 0.85f, -0.82f, 3.1f);
 
+        GLOW.reset();
         g.pose().pushMatrix();
         g.pose().translate((float) cx, (float) cy);
         g.pose().scale(0.25f, 0.25f);
@@ -251,10 +252,11 @@ public final class InteractivePresetPreview {
             int rgb = tz > 0.15f ? ColorUtil.lerp(model.rgb[i], 0xFFFFFF, 0.22) : model.rgb[i];
             int col = (alpha << 24) | (rgb & 0xFFFFFF);
 
-            g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+            GLOW.sprite(
                     Math.round(sx4) - half, Math.round(sy4) - half,
-                    0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, col);
+                    size4, col);
         }
+        GLOW.submit(g, glowTexture);
         g.pose().popMatrix();
 
         drawInteractiveHint(g, font, x, y, w, h, cam.manual, cardHovered || dragging);
@@ -300,6 +302,7 @@ public final class InteractivePresetPreview {
 
         drawFloorRing(g, (int) Math.round(cx), (int) Math.round(cy), yaw, pitch, scalePx, 0.90f, -0.92f, 3.1f);
 
+        GLOW.reset();
         g.pose().pushMatrix();
         g.pose().translate((float) cx, (float) cy);
         g.pose().scale(0.25f, 0.25f);
@@ -328,9 +331,9 @@ public final class InteractivePresetPreview {
                 int size4 = k == 0 ? 20 : Math.max(7, 16 - k * 2);
                 int alpha = Math.max(48, Math.min(255, Math.round(fade * 250)));
                 int colRgb = k == 0 ? 0xFFF7D8 : (k < 3 ? 0xFFB84D : ColorUtil.lerp(0xFF7B20, model.mainColor, 0.25));
-                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                GLOW.sprite(
                         -size4 / 2, sy4 - size4 / 2,
-                        0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
+                        size4,
                         (alpha << 24) | (colRgb & 0xFFFFFF));
             }
         } else {
@@ -347,9 +350,9 @@ public final class InteractivePresetPreview {
                 float ry = by * cosP;
                 float depth = 3.1f / Math.max(1.2f, 3.1f - (by * sinP) * 0.7f);
                 int sy4 = Math.round((float) (-ry * scalePx * depth * 4.0));
-                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                GLOW.sprite(
                         -size4 / 2, sy4 - size4 / 2,
-                        0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, flashCol);
+                        size4, flashCol);
                 if (!instantGround && u > 0.02) {
                     int shockAlpha = Math.max(0, Math.round((1.0f - (float) (u / 0.20)) * 180f));
                     double shockR = (u / 0.20) * 0.92;
@@ -362,10 +365,10 @@ public final class InteractivePresetPreview {
                         float rry = -rz * sinP;
                         float tz = rz * cosP;
                         float sdepth = 3.1f / Math.max(1.1f, 3.1f - tz * 0.7f);
-                        g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                        GLOW.sprite(
                                 Math.round((float) (rx * scalePx * sdepth * 4.0)) - 4,
                                 Math.round((float) (-rry * scalePx * sdepth * 4.0)) - 4,
-                                0f, 0f, 9, 9, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
+                                9,
                                 (shockAlpha << 24) | 0xFFFBE6);
                     }
                 }
@@ -444,9 +447,9 @@ public final class InteractivePresetPreview {
                         int tailRgb = prof.trailWarmGold
                                 ? ColorUtil.lerp(0xFFE59E, 0xFF8420, 1.0 - kWeight)
                                 : ColorUtil.lerp(model.rgb[i], 0xFFD990, 0.40);
-                        g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                        GLOW.sprite(
                                 Math.round(sxK) - tSize / 2, Math.round(syK) - tSize / 2,
-                                0f, 0f, tSize, tSize, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
+                                tSize,
                                 (tAlpha << 24) | (tailRgb & 0xFFFFFF));
                     }
                 }
@@ -458,14 +461,14 @@ public final class InteractivePresetPreview {
                     int subRgb = (i & 1) == 0 ? 0xFFF7D8 : model.rgb[i];
                     float subOff = (float) (sub * scalePx * depth * 4.0);
                     int subSz = Math.max(6, Math.round(9.0f * depth));
-                    g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID, Math.round(sx4 + subOff) - subSz / 2, Math.round(sy4) - subSz / 2,
-                            0f, 0f, subSz, subSz, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, (subA << 24) | (subRgb & 0xFFFFFF));
-                    g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID, Math.round(sx4 - subOff) - subSz / 2, Math.round(sy4) - subSz / 2,
-                            0f, 0f, subSz, subSz, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, (subA << 24) | (subRgb & 0xFFFFFF));
-                    g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID, Math.round(sx4) - subSz / 2, Math.round(sy4 + subOff) - subSz / 2,
-                            0f, 0f, subSz, subSz, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, (subA << 24) | (subRgb & 0xFFFFFF));
-                    g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID, Math.round(sx4) - subSz / 2, Math.round(sy4 - subOff) - subSz / 2,
-                            0f, 0f, subSz, subSz, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, (subA << 24) | (subRgb & 0xFFFFFF));
+                    GLOW.sprite(Math.round(sx4 + subOff) - subSz / 2, Math.round(sy4) - subSz / 2,
+                            subSz, (subA << 24) | (subRgb & 0xFFFFFF));
+                    GLOW.sprite(Math.round(sx4 - subOff) - subSz / 2, Math.round(sy4) - subSz / 2,
+                            subSz, (subA << 24) | (subRgb & 0xFFFFFF));
+                    GLOW.sprite(Math.round(sx4) - subSz / 2, Math.round(sy4 + subOff) - subSz / 2,
+                            subSz, (subA << 24) | (subRgb & 0xFFFFFF));
+                    GLOW.sprite(Math.round(sx4) - subSz / 2, Math.round(sy4 - subOff) - subSz / 2,
+                            subSz, (subA << 24) | (subRgb & 0xFFFFFF));
                 }
 
                 // Crackle end-of-life white-gold pops
@@ -473,19 +476,20 @@ public final class InteractivePresetPreview {
                     double pulse = 0.4 + 0.6 * Math.abs(Math.sin(now * 38.0 + i * 3.1));
                     int cAlpha = Math.max(0, Math.min(255, Math.round(alpha * (float) pulse)));
                     int cSz = Math.round(13.0f * depth);
-                    g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                    GLOW.sprite(
                             Math.round(sx4) - cSz / 2, Math.round(sy4) - cSz / 2,
-                            0f, 0f, cSz, cSz, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
+                            cSz,
                             (cAlpha << 24) | 0xFFEA9C);
                 }
 
                 int size4 = Math.max(8, Math.min(16, Math.round((12.0f - (float) lu * 2.5f) * depth)));
-                g.blit(RenderPipelines.GUI_TEXTURED, GLOW_TEX_ID,
+                GLOW.sprite(
                         Math.round(sx4) - size4 / 2, Math.round(sy4) - size4 / 2,
-                        0f, 0f, size4, size4, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE, GLOW_SIZE,
+                        size4,
                         (alpha << 24) | (starRgb & 0xFFFFFF));
             }
         }
+        GLOW.submit(g, glowTexture);
         g.pose().popMatrix();
 
         drawInteractiveHint(g, font, x, y, w, h, cam.manual, cardHovered || dragging);

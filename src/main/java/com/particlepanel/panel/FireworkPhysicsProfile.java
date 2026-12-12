@@ -6,6 +6,10 @@ package com.particlepanel.panel;
  * Shared pyrotechnic ballistics and visual profile for each {@link FireworkFamily}.
  * Used identically by {@link FireworkPhysicsEngine}, {@link com.particlepanel.ui.PresetPreviewAtlas},
  * and {@link com.particlepanel.ui.InteractivePresetPreview} so previews accurately depict in-game physics.
+ *
+ * <p>Pyrotechnic physics &amp; realistic effect design inspired by
+ * <a href="https://github.com/TianKong-y/DynFirework">TianKong-y/DynFirework</a> (GNU GPL-3.0),
+ * implemented cleanly in native Java.</p>
  */
 public final class FireworkPhysicsProfile {
     public enum Behavior {

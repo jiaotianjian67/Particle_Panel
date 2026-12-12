@@ -274,9 +274,11 @@ src/main/java/com/particlepanel/
 ## 📦 前提MODとクレジット
 
 - **必須前提MOD**：[**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock)（作者：`noone89`、CC0 版 *AnotherColorBlock* から派生したコミュニティメンテナンス版、**GNU GPL-3.0**）  
-  ParticlePanel は独立したパーティクルエンジンではなく、パーティクル生成と数式評価に `AnotherColorBlock` の `ParticleUtil` および式パーサを直接呼び出しています（前提MODのソースは再配布していません）。対応版は [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases) より入手してください。
+  ParticlePanel は独立したパーティクルエンジンではなく、パーティクル生成に `AnotherColorBlock` の `ParticleUtil` を直接利用しています（前提MODのソースは再配布していません）。対応版は [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases) より入手してください。
+- **物理演出リファレンス**：[**TianKong-y/DynFirework**](https://github.com/TianKong-y/DynFirework)（**GNU GPL-3.0**）
+  `1.8.x` シリーズのリアルな花火物理挙動（二次空気抵抗・終端速度による落下曲線・黒体冷却発光トレイル・Crossette/Crackle/Strobe 挙動など）の設計はオープンソースプロジェクト `DynFirework` から着想を得て、クリーンな Java ネイティブ実装として構築されています。原作者の公開に心より感謝いたします。
 - **フレームワーク**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **ライセンス**：本MODは **[GNU GPL-3.0](LICENSE)** の下で公開されており、`AnotherColorBlock` の GPL-3.0 ライセンスと完全に互換性があります。`noone89`、原 CC0 版作者、および Mojang Studios とは一切関係ありません。
+- **ライセンス**：本MODは **[GNU GPL-3.0](LICENSE)** の下で公開されており、`AnotherColorBlock` および `DynFirework` の GPL-3.0 ライセンスと完全に互換性があります。`noone89`、`DynFirework` 作者、原 CC0 版作者、および Mojang Studios とは一切関係ありません。
 
 ### 🤝 コントリビューター / Contributors
 

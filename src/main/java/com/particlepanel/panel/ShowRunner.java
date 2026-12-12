@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.HitResult;
@@ -30,7 +31,8 @@ public final class ShowRunner {
     private static int age;
     private static boolean playing;
     private static boolean stashed;
-    private static boolean[] fired;
+    private static int nextShot;
+    private static int duration;
     private static final List<Pending> PENDING = new ArrayList<>();
     private static final Map<Long, Double> GROUND_CACHE = new HashMap<>();
     private static ClientLevel lastGroundLevel;
@@ -54,17 +56,23 @@ public final class ShowRunner {
         origin = forcedOrigin != null ? forcedOrigin.clone() : resolveOrigin(client, copy);
         age = 0;
         playing = true;
-        fired = new boolean[copy.shots.size()];
+        nextShot = 0;
+        duration = copy.durationTicks();
         PENDING.clear();
-        ROCKETS.clear();
+        clearRockets();
         stashed = false;
     }
 
     public static void stop() {
         playing = false;
         PENDING.clear();
-        ROCKETS.clear();
+        clearRockets();
         FireworkPhysicsEngine.clear();
+    }
+
+    private static void clearRockets() {
+        for (Rocket rocket : ROCKETS) rocket.remove();
+        ROCKETS.clear();
     }
 
     public static boolean isPlaying() {
@@ -76,7 +84,7 @@ public final class ShowRunner {
     }
 
     public static int duration() {
-        return show == null ? 0 : show.durationTicks();
+        return duration;
     }
 
     public static int shotCount() {
@@ -115,20 +123,59 @@ public final class ShowRunner {
             Rocket rocket = rockets.next();
             if (age >= rocket.start && age <= rocket.end) {
                 int dur = Math.max(1, rocket.end - rocket.start);
-                double t0 = Math.max(0.0, (age - 1 - rocket.start) / (double) dur);
-                double t1 = Math.max(0.0, (age - rocket.start) / (double) dur);
-                for (int sub = 1; sub <= 5; sub++) {
-                    double t = t0 + (t1 - t0) * sub / 5.0;
-                    // Realistic decelerating mortar ascent: high initial velocity slowing smoothly into apex
-                    double eased = 1.0 - Math.pow(1.0 - t, 1.85);
-                    double[] p = GizmoMath.evalParabola(rocket.from, rocket.to, eased);
-                    Runner.spawnTrailPuff(client, p[0], p[1], p[2], sub == 5);
-                    if (sub == 5 && age >= rocket.end - 3) {
-                        Runner.spawnTrailHead(client, p[0], p[1], p[2], rocket.color);
+                double t = (age - rocket.start) / (double) dur;
+                double[] p0 = rocket.last;
+                double[] p1 = GizmoMath.evalParabola(rocket.from, rocket.to, 1.0 - Math.pow(1.0 - t, 1.85));
+                rocket.last = p1;
+
+                double segDx = p1[0] - p0[0];
+                double segDy = p1[1] - p0[1];
+                double segDz = p1[2] - p0[2];
+                double segDist = Math.sqrt(segDx * segDx + segDy * segDy + segDz * segDz);
+
+                rocket.advance(p0, segDx, segDy, segDz);
+                // Keep the core overlapping even during the fastest part of the ascent.
+                int subSteps = Math.max(1, Math.min(96, (int) Math.ceil(segDist / 0.105)));
+                for (int sub = 1; sub <= subSteps; sub++) {
+                    double frac = sub / (double) subSteps;
+                    double tx = p0[0] + segDx * frac + (RANDOM.nextDouble() - 0.5) * 0.035;
+                    double ty = p0[1] + segDy * frac + (RANDOM.nextDouble() - 0.5) * 0.035;
+                    double tz = p0[2] + segDz * frac + (RANDOM.nextDouble() - 0.5) * 0.035;
+                    boolean hotCore = (sub & 1) == 0;
+                    Runner.spawnBallisticDust(
+                            tx, ty, tz,
+                            1.0f, hotCore ? 0.94f : 0.78f, hotCore ? 0.74f : 0.34f, 1.0f,
+                            segDx * 0.035 + (RANDOM.nextDouble() - 0.5) * 0.014,
+                            segDy * 0.035 - 0.012,
+                            segDz * 0.035 + (RANDOM.nextDouble() - 0.5) * 0.014,
+                            15, 1.48f, 0.85f,
+                            0.86f, 0.006f, 0.0f, 0.0f,
+                            0.975f, 0.928f, 0.865f, 0.32f, 0.12f, 0.04f,
+                            true);
+                    if (sub % 6 == 0) {
+                        Runner.spawnBallisticDust(
+                                tx + (RANDOM.nextDouble() - 0.5) * 0.14,
+                                ty + (RANDOM.nextDouble() - 0.5) * 0.14,
+                                tz + (RANDOM.nextDouble() - 0.5) * 0.14,
+                                1.0f, 0.68f, 0.24f, 0.90f,
+                                (RANDOM.nextDouble() - 0.5) * 0.04, -0.025, (RANDOM.nextDouble() - 0.5) * 0.04,
+                                11, 0.88f, 0.30f,
+                                0.84f, 0.008f, 0.0f, 0.0f,
+                                0.970f, 0.920f, 0.850f, 0.28f, 0.10f, 0.03f,
+                                true);
                     }
+                }
+                if (((age - rocket.start) & 1) == 0) {
+                    Runner.spawnBallisticOption(
+                            ParticleCatalog.WHITE_SMOKE.create(0xC2BCB2, 1.0),
+                            p1[0], p1[1], p1[2],
+                            0.76f, 0.74f, 0.70f, 0.45f,
+                            segDx * 0.04, 0.014, segDz * 0.04, 22,
+                            0.96f, -0.001f, 0.0f, 0.0f, true, false);
                 }
             }
             if (age > rocket.end) {
+                rocket.remove();
                 rockets.remove();
             }
         }
@@ -143,20 +190,12 @@ public final class ShowRunner {
                 iterator.remove();
             }
         }
-        for (int i = 0; i < show.shots.size(); i++) {
-            Shot shot = show.shots.get(i);
-            if (!shot.enabled || (fired != null && fired[i])) {
-                continue;
-            }
-            if (shot.time <= age) {
-                fire(client, shot);
-                if (fired != null) {
-                    fired[i] = true;
-                }
-            }
+        // clampValues() sorted our private snapshot. Consume each event only once per loop.
+        while (nextShot < show.shots.size() && show.shots.get(nextShot).time <= age) {
+            Shot shot = show.shots.get(nextShot++);
+            if (shot.enabled) fire(client, shot);
         }
         age++;
-        int duration = show.durationTicks();
         if (!show.loop && !stashed && age > duration + 1) {
             stashed = true;
             ShowStore.stash(show);
@@ -164,7 +203,8 @@ public final class ShowRunner {
         if (age > duration) {
             if (show.loop) {
                 age = 0;
-                fired = new boolean[show.shots.size()];
+                nextShot = 0;
+                clearRockets();
                 origin = resolveOrigin(client, show);
                 PENDING.clear();
             } else if (age > duration + 200) {
@@ -189,8 +229,9 @@ public final class ShowRunner {
             double[] launchPos = shot.customLaunch
                     ? new double[]{origin[0] + shot.launchX, origin[1] + shot.launchY, origin[2] + shot.launchZ}
                     : new double[]{pos[0], groundBelow(client, pos), pos[2]};
-            ROCKETS.add(new Rocket(age, age + TRAIL_TICKS, launchPos, pos,
-                    ColorUtil.vivid(preset.color1, 0.42)));
+            Rocket rocket = new Rocket(age, age + TRAIL_TICKS, launchPos, pos,
+                    ColorUtil.vivid(preset.color1, 0.42));
+            ROCKETS.add(rocket);
             spawnMuzzleFlash(launchPos);
             if (sound) {
                 playLaunch(client, launchPos);
@@ -211,12 +252,13 @@ public final class ShowRunner {
             double ox = (RANDOM.nextDouble() - 0.5) * 0.45;
             double oy = RANDOM.nextDouble() * 0.65;
             double oz = (RANDOM.nextDouble() - 0.5) * 0.45;
-            Runner.spawnTracked(
-                    ParticleCatalog.DUST.create(0xFFE699, 1.5),
-                    pos[0] + ox, pos[1] + oy, pos[2] + oz, pos[0], pos[1], pos[2],
+            Runner.spawnBallisticDust(
+                    pos[0] + ox, pos[1] + oy, pos[2] + oz,
                     1.0f, 0.90f, 0.60f, 1.0f,
-                    ox * 0.12, 0.28 + RANDOM.nextDouble() * 0.15, oz * 0.12,
-                    8, "vx=dx*0.1;vy=0.25-0.02*t;vz=dz*0.1;alpha=max(0,1-t*0.13)", true);
+                    ox * 0.12, 0.26 + RANDOM.nextDouble() * 0.14, oz * 0.12,
+                    8, 1.5f, 0.55f,
+                    0.88f, 0.016f, 0.0f, 0.0f,
+                    0.96f, 0.92f, 0.86f, 0.4f, 0.2f, 0.08f, true);
         }
     }
 
@@ -346,6 +388,52 @@ public final class ShowRunner {
             String text, List<ColorFrame> colorFrames, double lifeScale, EffectParams effects, boolean sound) {
     }
 
-    private record Rocket(int start, int end, double[] from, double[] to, int color) {
+    private static final class Rocket {
+        final int start;
+        final int end;
+        final double[] from;
+        final double[] to;
+        final int color;
+        final Particle[] lead;
+        double[] last;
+
+        Rocket(int start, int end, double[] from, double[] to, int color) {
+            this.start = start;
+            this.end = end;
+            this.from = from;
+            this.to = to;
+            this.color = color;
+            this.last = from;
+            // Newly queued embers are visible one particle tick later. Keep the leading
+            // segment alive and interpolate its two ends in lockstep with the bright tip.
+            double[] first = GizmoMath.evalParabola(from, to, 1 - Math.pow(1 - 1.0 / (end - start), 1.85));
+            double step = Math.hypot(first[1] - from[1], Math.hypot(first[0] - from[0], first[2] - from[2]));
+            lead = new Particle[1 + Math.min(96, (int) Math.ceil(step / 0.11))];
+            for (int i = 0; i < lead.length; i++) {
+                lead[i] = Runner.spawnPersistentHead(from[0], from[1], from[2],
+                        1f, 0.96f, 0.82f, 1f, i == 0 ? 2.25f : 1.45f, end - start + 4);
+            }
+        }
+
+        void advance(double[] base, double dx, double dy, double dz) {
+            for (int i = 0; i < lead.length; i++) {
+                Particle particle = lead[i];
+                if (particle == null || !particle.isAlive()) continue;
+                double f = i == 0 ? 1 : 1 - i / (double) (lead.length - 1);
+                ((FireworkParticleAccess) particle).particlepanel$updateHeadPos(
+                        base[0] + dx * f, base[1] + dy * f, base[2] + dz * f);
+                if (i == 0 && age >= end - 4) {
+                    ((FireworkQuadAccess) particle).particlepanel$setVisuals(
+                            ((color >> 16) & 255) / 255f, ((color >> 8) & 255) / 255f,
+                            (color & 255) / 255f, 1f, 2.5f);
+                }
+            }
+        }
+
+        void remove() {
+            for (Particle particle : lead) {
+                if (particle != null) particle.remove();
+            }
+        }
     }
 }
