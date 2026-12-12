@@ -909,7 +909,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
         ry = section(g, innerX, ry, innerW, "物理效果", "phys", false);
         float physExp = secExpandT("phys");
-        int physVisH = Math.round((6 * 12) * physExp);
+        int physVisH = Math.round((10 * 12) * physExp);
         if (physVisH > 0) {
             int clipTop = Math.max(listY, ry);
             int clipBot = Math.min(listY + listH, ry + physVisH);
@@ -919,7 +919,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 boolean prevSup = this.suppressHot;
                 this.suppressHot = prevSup || isSecCollapsed("phys");
                 int cy = ry;
+                cy = valueRow(g, innerX, cy, innerW, labelW, "爆裂初速", "POWER", Ui.fmt(shot.effects.burstPower, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "空气阻力", "DRAG", Ui.fmt(shot.effects.drag, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "重力", "GRAV", Ui.fmt(shot.effects.gravity, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "亮度闪光", "BRIGHT", Ui.fmt(shot.effects.brightness, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "粒子密度", "DENSITY", Ui.fmt(shot.effects.density, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "闪烁", "TWINKLE", Ui.fmt(shot.effects.twinkle, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "尾焰", "TRAIL", Ui.fmt(shot.effects.trail, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "碎屑", "DEBRIS", Ui.fmt(shot.effects.debris, 2));
@@ -3363,8 +3367,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     case "JX" -> shot.spreadX = clamp(shot.spreadX + direction, 0, 64);
                     case "JY" -> shot.spreadY = clamp(shot.spreadY + direction, 0, 64);
                     case "JZ" -> shot.spreadZ = clamp(shot.spreadZ + direction, 0, 64);
-                    case "SCALE" -> shot.scale = clamp(shot.scale + direction * 0.1, 0.3, 3.0);
+                    case "SCALE" -> shot.scale = clamp(shot.scale + direction * 0.1, 0.3, 5.0);
+                    case "POWER" -> shot.effects.burstPower = clamp(shot.effects.burstPower + direction * 0.1, 0.4, 2.5);
+                    case "DRAG" -> shot.effects.drag = clamp(shot.effects.drag + direction * 0.1, 0.4, 2.0);
                     case "GRAV" -> shot.effects.gravity = clamp(shot.effects.gravity + direction * 0.1, 0, 2.5);
+                    case "BRIGHT" -> shot.effects.brightness = clamp(shot.effects.brightness + direction * 0.1, 0.4, 2.0);
+                    case "DENSITY" -> shot.effects.density = clamp(shot.effects.density + direction * 0.1, 0.3, 2.0);
                     case "TWINKLE" -> shot.effects.twinkle = clamp(shot.effects.twinkle + direction * 0.1, 0, 2.5);
                     case "TRAIL" -> shot.effects.trail = clamp(shot.effects.trail + direction * 0.1, 0, 2.0);
                     case "DEBRIS" -> shot.effects.debris = clamp(shot.effects.debris + direction * 0.1, 0, 2.5);
@@ -3409,7 +3417,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 case "JY" -> Ui.fmt(shot.spreadY, 1);
                 case "JZ" -> Ui.fmt(shot.spreadZ, 1);
                 case "SCALE" -> Ui.fmt(shot.scale, 2);
+                case "POWER" -> Ui.fmt(shot.effects.burstPower, 2);
+                case "DRAG" -> Ui.fmt(shot.effects.drag, 2);
                 case "GRAV" -> Ui.fmt(shot.effects.gravity, 2);
+                case "BRIGHT" -> Ui.fmt(shot.effects.brightness, 2);
+                case "DENSITY" -> Ui.fmt(shot.effects.density, 2);
                 case "TWINKLE" -> Ui.fmt(shot.effects.twinkle, 2);
                 case "TRAIL" -> Ui.fmt(shot.effects.trail, 2);
                 case "DEBRIS" -> Ui.fmt(shot.effects.debris, 2);
@@ -3542,12 +3554,32 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             case "SCALE" -> {
                 if (shot != null) {
-                    shot.scale = clamp(value, 0.3, 3.0);
+                    shot.scale = clamp(value, 0.3, 5.0);
+                }
+            }
+            case "POWER" -> {
+                if (shot != null) {
+                    shot.effects.burstPower = clamp(value, 0.4, 2.5);
+                }
+            }
+            case "DRAG" -> {
+                if (shot != null) {
+                    shot.effects.drag = clamp(value, 0.4, 2.0);
                 }
             }
             case "GRAV" -> {
                 if (shot != null) {
                     shot.effects.gravity = clamp(value, 0, 2.5);
+                }
+            }
+            case "BRIGHT" -> {
+                if (shot != null) {
+                    shot.effects.brightness = clamp(value, 0.4, 2.0);
+                }
+            }
+            case "DENSITY" -> {
+                if (shot != null) {
+                    shot.effects.density = clamp(value, 0.3, 2.0);
                 }
             }
             case "TWINKLE" -> {

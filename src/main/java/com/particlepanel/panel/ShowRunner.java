@@ -64,6 +64,7 @@ public final class ShowRunner {
         playing = false;
         PENDING.clear();
         ROCKETS.clear();
+        FireworkPhysicsEngine.clear();
     }
 
     public static boolean isPlaying() {
@@ -93,13 +94,13 @@ public final class ShowRunner {
         }
         double[] base = resolveOrigin(client, source);
         double[] pos = shotPosition(base, shot);
-        Scene scene = preset.buildScene(shot.scale, yawOf(client), shot.text,
-                shot.colorFrames.isEmpty() ? null : shot.colorFrames, shot.lifeScale(), shot.effects);
-        boolean ok = Runner.spawnSceneAt(scene, pos, client);
-        if (ok && shot.sound) {
-            playBlast(client, pos);
+        List<ColorFrame> frames = shot.colorFrames.isEmpty() ? null : shot.colorFrames;
+        FireworkPhysicsEngine.spawnShell(preset, pos, shot.scale, yawOf(client), shot.text,
+                frames, shot.lifeScale(), shot.effects, shot.sound, client);
+        if (shot.sound) {
+            playBlast(client, pos, shot.scale, preset.family);
         }
-        return ok;
+        return true;
     }
 
     public static void tick(Minecraft client) {
@@ -118,10 +119,11 @@ public final class ShowRunner {
                 double t1 = Math.max(0.0, (age - rocket.start) / (double) dur);
                 for (int sub = 1; sub <= 5; sub++) {
                     double t = t0 + (t1 - t0) * sub / 5.0;
-                    double eased = t * t * t;
+                    // Realistic decelerating mortar ascent: high initial velocity slowing smoothly into apex
+                    double eased = 1.0 - Math.pow(1.0 - t, 1.85);
                     double[] p = GizmoMath.evalParabola(rocket.from, rocket.to, eased);
                     Runner.spawnTrailPuff(client, p[0], p[1], p[2], sub == 5);
-                    if (sub == 5 && age >= rocket.end - 2) {
+                    if (sub == 5 && age >= rocket.end - 3) {
                         Runner.spawnTrailHead(client, p[0], p[1], p[2], rocket.color);
                     }
                 }
@@ -133,9 +135,10 @@ public final class ShowRunner {
         for (Iterator<Pending> iterator = PENDING.iterator(); iterator.hasNext(); ) {
             Pending pending = iterator.next();
             if (age >= pending.due) {
-                Runner.spawnSceneAt(pending.scene, pending.origin, client);
+                FireworkPhysicsEngine.spawnShell(pending.preset, pending.origin, pending.scale, pending.yaw,
+                        pending.text, pending.colorFrames, pending.lifeScale, pending.effects, pending.sound, client);
                 if (pending.sound) {
-                    playBlast(client, pending.origin);
+                    playBlast(client, pending.origin, pending.scale, pending.preset.family);
                 }
                 iterator.remove();
             }
@@ -177,25 +180,43 @@ public final class ShowRunner {
         }
         double[] pos = shotPosition(origin, shot);
         double yaw = yawOf(client);
-        Scene scene = preset.buildScene(shot.scale, yaw, shot.text,
-                shot.colorFrames.isEmpty() ? null : shot.colorFrames, shot.lifeScale(), shot.effects);
-        boolean launch = shot.launch && show != null && show.launchTrails;
+        List<ColorFrame> frames = shot.colorFrames.isEmpty() ? null : new ArrayList<>(shot.colorFrames);
+        EffectParams fx = shot.effects == null ? new EffectParams() : shot.effects.copy();
+        boolean launch = shot.launch && show != null && show.launchTrails
+                && FireworkPhysicsProfile.of(preset.family).behavior != FireworkPhysicsProfile.Behavior.GROUND_JET;
         boolean sound = shot.sound && (show == null || show.sounds);
         if (launch) {
             double[] launchPos = shot.customLaunch
                     ? new double[]{origin[0] + shot.launchX, origin[1] + shot.launchY, origin[2] + shot.launchZ}
                     : new double[]{pos[0], groundBelow(client, pos), pos[2]};
             ROCKETS.add(new Rocket(age, age + TRAIL_TICKS, launchPos, pos,
-                    ColorUtil.vivid(preset.color1, 0.3)));
+                    ColorUtil.vivid(preset.color1, 0.42)));
+            spawnMuzzleFlash(launchPos);
             if (sound) {
                 playLaunch(client, launchPos);
             }
-            PENDING.add(new Pending(age + TRAIL_TICKS, scene, pos, sound));
+            PENDING.add(new Pending(age + TRAIL_TICKS, preset, pos, shot.scale, yaw, shot.text,
+                    frames, shot.lifeScale(), fx, sound));
         } else {
-            Runner.spawnSceneAt(scene, pos, client);
+            FireworkPhysicsEngine.spawnShell(preset, pos, shot.scale, yaw, shot.text,
+                    frames, shot.lifeScale(), fx, sound, client);
             if (sound) {
-                playBlast(client, pos);
+                playBlast(client, pos, shot.scale, preset.family);
             }
+        }
+    }
+
+    private static void spawnMuzzleFlash(double[] pos) {
+        for (int i = 0; i < 6; i++) {
+            double ox = (RANDOM.nextDouble() - 0.5) * 0.45;
+            double oy = RANDOM.nextDouble() * 0.65;
+            double oz = (RANDOM.nextDouble() - 0.5) * 0.45;
+            Runner.spawnTracked(
+                    ParticleCatalog.DUST.create(0xFFE699, 1.5),
+                    pos[0] + ox, pos[1] + oy, pos[2] + oz, pos[0], pos[1], pos[2],
+                    1.0f, 0.90f, 0.60f, 1.0f,
+                    ox * 0.12, 0.28 + RANDOM.nextDouble() * 0.15, oz * 0.12,
+                    8, "vx=dx*0.1;vy=0.25-0.02*t;vz=dz*0.1;alpha=max(0,1-t*0.13)", true);
         }
     }
 
@@ -296,12 +317,21 @@ public final class ShowRunner {
         return result;
     }
 
-    private static void playBlast(Minecraft client, double[] pos) {
+    private static void playBlast(Minecraft client, double[] pos, double scale, FireworkFamily family) {
         if (client.level == null) {
             return;
         }
+        FireworkPhysicsProfile.Behavior beh = FireworkPhysicsProfile.of(family).behavior;
+        if (beh == FireworkPhysicsProfile.Behavior.GROUND_JET) {
+            client.level.playLocalSound(pos[0], pos[1], pos[2], SoundEvents.FIREWORK_ROCKET_LAUNCH,
+                    SoundSource.PLAYERS, 0.85F, 0.85F + RANDOM.nextFloat() * 0.2F, false);
+            return;
+        }
+        float vol = (float) Math.max(0.85, Math.min(2.2, 1.15 + scale * 0.22));
+        client.level.playLocalSound(pos[0], pos[1], pos[2], SoundEvents.FIREWORK_ROCKET_LARGE_BLAST,
+                SoundSource.PLAYERS, vol, 0.78F + RANDOM.nextFloat() * 0.16F, false);
         client.level.playLocalSound(pos[0], pos[1], pos[2], SoundEvents.FIREWORK_ROCKET_BLAST,
-                SoundSource.PLAYERS, 1.1F, 0.9F + RANDOM.nextFloat() * 0.2F, false);
+                SoundSource.PLAYERS, vol * 0.75F, 1.05F + RANDOM.nextFloat() * 0.18F, false);
     }
 
     private static void playLaunch(Minecraft client, double[] pos) {
@@ -309,10 +339,11 @@ public final class ShowRunner {
             return;
         }
         client.level.playLocalSound(pos[0], pos[1], pos[2], SoundEvents.FIREWORK_ROCKET_LAUNCH,
-                SoundSource.PLAYERS, 0.65F, 1.0F + RANDOM.nextFloat() * 0.2F, false);
+                SoundSource.PLAYERS, 0.75F, 0.95F + RANDOM.nextFloat() * 0.2F, false);
     }
 
-    private record Pending(int due, Scene scene, double[] origin, boolean sound) {
+    private record Pending(int due, FireworkPreset preset, double[] origin, double scale, double yaw,
+            String text, List<ColorFrame> colorFrames, double lifeScale, EffectParams effects, boolean sound) {
     }
 
     private record Rocket(int start, int end, double[] from, double[] to, int color) {

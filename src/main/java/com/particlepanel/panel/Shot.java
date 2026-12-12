@@ -102,7 +102,7 @@ public class Shot {
         this.spreadX = Layer.clamp(this.spreadX, 0, 64);
         this.spreadY = Layer.clamp(this.spreadY, 0, 64);
         this.spreadZ = Layer.clamp(this.spreadZ, 0, 64);
-        this.scale = Layer.clamp(this.scale, 0.3, 3.0);
+        this.scale = Layer.clamp(this.scale, 0.3, 5.0);
         if (this.text == null) {
             this.text = "";
         }

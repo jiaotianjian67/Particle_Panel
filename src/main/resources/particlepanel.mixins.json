@@ -8,7 +8,8 @@
     "CameraMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
-    "GuiMixin"
+    "GuiMixin",
+    "ParticleLightMixin"
   ],
   "injectors": {
     "defaultRequire": 1
