@@ -149,9 +149,10 @@ public final class Runner {
             return false;
         }
         try {
+            float brightness = fullbright && FireworkShaderState.active() ? 0.90f : 1.0f;
             Particle particle = ParticleUtil.spawnParticle(
                     options, x, y, z, cx, cy, cz,
-                    r, g, b, a, vx, vy, vz,
+                    r * brightness, g * brightness, b * brightness, a, vx, vy, vz,
                     Math.max(1, life), null, 1.0, null);
             if (particle instanceof IParticle ip && kind != null) {
                 ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life));
@@ -301,6 +302,7 @@ public final class Runner {
             return;
         }
         try {
+            FireworkShaderState.refresh();
             tickInternal(client);
         } catch (RuntimeException | LinkageError e) {
             // Never let a particle problem crash the game loop; report once and reset.

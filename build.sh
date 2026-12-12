@@ -64,7 +64,7 @@ if [ -f "${ROOT}/LICENSE" ]; then
   cp "${ROOT}/LICENSE" "${ROOT}/out/classes/LICENSE"
 fi
 
-VERSION="1.8.0-beta.2+26.1.2"
+VERSION="1.8.0-beta.3+26.1.2"
 JAR="${ROOTW}\\dist\\particlepanel-${VERSION}.jar"
 "${JDK}/jar.exe" cf "${JAR}" -C "${ROOTW}\\out\\classes" .
 echo "Built ${JAR}"
