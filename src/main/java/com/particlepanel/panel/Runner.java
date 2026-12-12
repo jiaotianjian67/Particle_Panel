@@ -4,6 +4,7 @@ package com.particlepanel.panel;
 
 import com.noone.particleex.util.IParticle;
 import com.noone.particleex.util.ParticleUtil;
+import com.particlepanel.render.ParticleExtractFast;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -170,23 +171,28 @@ public final class Runner {
         try {
             boolean shaders = fullbright && FireworkShaderState.active();
             boolean starHead = kind == SparkMotion.Kind.HEAD;
-            // Lift the sharp star point while keeping trails and other layers subdued.
-            float brightness = shaders && !starHead ? 0.95f : 1.0f;
-            float opacity = shaders ? (starHead ? 0.88f : 0.78f) : 1.0f;
+            float brightness = 1.0f;
+            float opacity = shaders ? (starHead ? 0.96f : 0.86f) : 1.0f;
             Particle particle = ParticleUtil.spawnParticle(
                     options, x, y, z, cx, cy, cz,
                     r * brightness, g * brightness, b * brightness, a * opacity, vx, vy, vz,
                     Math.max(1, life), null, 1.0, null);
-            if (particle instanceof IParticle ip && kind != null) {
-                ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life, opacity));
-                ip.setStep(1.0);
-                ip.setCustomMove(true);
-            }
             if (particle != null) {
                 TRACKED.add(particle);
-                if (particle instanceof FireworkParticleAccess access) {
-                    access.particlepanel$enableAirCollisionFastPath();
+                if (ParticleExtractFast.ENABLED && kind != null && particle instanceof FireworkParticleAccess access) {
+                    access.particlepanel$configureSparkMotion(
+                            kind, vx, vy, vz, x - cx, y - cy, z - cz, gravity, a, Math.max(1, life), opacity);
                     access.particlepanel$setFullbright(fullbright);
+                } else {
+                    if (particle instanceof IParticle ip && kind != null) {
+                        ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life, opacity));
+                        ip.setStep(1.0);
+                        ip.setCustomMove(true);
+                    }
+                    if (particle instanceof FireworkParticleAccess access) {
+                        access.particlepanel$enableAirCollisionFastPath();
+                        access.particlepanel$setFullbright(fullbright);
+                    }
                 }
                 return true;
             }

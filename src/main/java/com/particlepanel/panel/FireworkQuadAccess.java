@@ -15,4 +15,6 @@ public interface FireworkQuadAccess {
     void particlepanel$setVisuals(float r, float g, float b, float alpha, float size);
 
     void particlepanel$tickVisuals(int age, int lifetime);
+
+    void particlepanel$tickSparkVisual(byte sparkKind, int t, float baseAlpha, float fade, float opacity);
 }

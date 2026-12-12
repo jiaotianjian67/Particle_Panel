@@ -19,4 +19,11 @@ public interface FireworkParticleAccess {
     void particlepanel$configureHeadMotion();
 
     void particlepanel$updateHeadPos(double nx, double ny, double nz);
+
+    void particlepanel$configureSparkMotion(SparkMotion.Kind kind, double vx, double vy, double vz,
+            double dx0, double dy0, double dz0, double gravity, float baseAlpha, int life, float opacity);
+
+    boolean particlepanel$isNativeTick();
+
+    void particlepanel$nativeTick();
 }

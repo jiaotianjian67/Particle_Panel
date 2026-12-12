@@ -310,22 +310,33 @@ public final class DevAutoTest {
     }
 
     private static final long[] STRESS_FRAMES = new long[16384];
+    private static final String STRESS_SHOT_NAME = System.getProperty("particlepanel.stressShotName", "stress_45.png");
     private static int stressFrameCount;
     private static long lastStressFrame;
     private static boolean wasDense;
     private static long stressBatchStart;
+    private static long windowTrackedSum;
+    private static int windowTrackedSamples;
+    private static int dense44kFrames;
 
-    /** Samples complete frame intervals while both ends of the interval are in the dense phase. */
+    /** Samples complete frame intervals across the fixed peak burst plateau (ticks 130..250). */
     public static void sampleStressFrame() {
         if ((!STRESS_EDITOR && !"stress".equals(MODE)) || done || ticks < 60) return;
-        boolean dense = Runner.trackedCount() >= 44000;
+        int trackedNow = Runner.trackedCount();
+        boolean inWindow = ticks >= 130 && ticks <= 250;
+        boolean dense44k = trackedNow >= 44000;
         long now = System.nanoTime();
-        if (STRESS_EDITOR) DenseFrameProfiler.nextFrame(dense);
-        if (dense && wasDense && stressFrameCount < STRESS_FRAMES.length) {
+        if (STRESS_EDITOR) DenseFrameProfiler.nextFrame(inWindow);
+        if (inWindow && wasDense && stressFrameCount < STRESS_FRAMES.length) {
             STRESS_FRAMES[stressFrameCount++] = now - lastStressFrame;
         }
+        if (inWindow) {
+            windowTrackedSum += trackedNow;
+            windowTrackedSamples++;
+            if (dense44k) dense44kFrames++;
+        }
         lastStressFrame = now;
-        wasDense = dense;
+        wasDense = inWindow;
     }
 
     private static void seedStressSimulation() {
@@ -353,9 +364,10 @@ public final class DevAutoTest {
         double fps = 1_000_000_000.0 * stressFrameCount / total;
         double medianMs = STRESS_FRAMES[(stressFrameCount - 1) / 2] / 1_000_000.0;
         double p95Ms = STRESS_FRAMES[(int) Math.ceil(stressFrameCount * 0.95) - 1] / 1_000_000.0;
+        long avgTracked = windowTrackedSamples > 0 ? windowTrackedSum / windowTrackedSamples : 0;
         log(String.format(java.util.Locale.ROOT,
-                "stress dense frames=%d avgFps=%.1f medianMs=%.2f p95Ms=%.2f batchesQuads=%d",
-                stressFrameCount, fps, medianMs, p95Ms,
+                "stress window(130..250) frames=%d dense44k=%d avgTracked=%d peakTracked=%d avgFps=%.1f medianMs=%.2f p95Ms=%.2f batchesQuads=%d",
+                stressFrameCount, dense44kFrames, avgTracked, peakTracked, fps, medianMs, p95Ms,
                 com.particlepanel.render.ParticleVertexBatch.submitted() - stressBatchStart));
     }
 
@@ -372,6 +384,8 @@ public final class DevAutoTest {
             seedStressSimulation();
             stressBatchStart = com.particlepanel.render.ParticleVertexBatch.submitted();
             log("stress seed=734993 mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
+                    + " optV5A=" + com.particlepanel.panel.FireworkPhysicsEngine.OPT_V5_A
+                    + " optV5B=" + com.particlepanel.render.ParticleExtractFast.ENABLED
                     + " vsync=" + client.options.enableVsync().get()
                     + " editor=" + (client.screen instanceof FireworkScreen)
                     + " framebuffer=" + client.getWindow().getWidth() + "x" + client.getWindow().getHeight());
@@ -388,7 +402,7 @@ public final class DevAutoTest {
             log("stress tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
         }
         if (ticks == 165 && (!STRESS_EDITOR || Boolean.getBoolean("particlepanel.stressCapture"))) {
-            shot(client, "stress_45.png");
+            shot(client, STRESS_SHOT_NAME);
         }
         if (ticks == 300) {
             logDenseFrameTimes();
