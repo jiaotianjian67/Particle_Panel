@@ -4,6 +4,9 @@ package com.particlepanel.dev;
 
 import com.particlepanel.ParticlePanelClient;
 import com.particlepanel.panel.FireworkFamily;
+import com.particlepanel.panel.FireworkQuality;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import com.particlepanel.panel.FireworkPreset;
 import com.particlepanel.panel.FireworkRegistry;
 import com.particlepanel.panel.Layer;
@@ -75,7 +78,8 @@ public final class DevAutoTest {
                 commands.performPrefixedCommand(source, "gamemode spectator @a");
                 commands.performPrefixedCommand(source, (MODE.startsWith("perf") || (MODE.equals("stress") || STRESS_EDITOR)) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
                 commands.performPrefixedCommand(source, "difficulty peaceful");
-                commands.performPrefixedCommand(source, "time set noon");
+                commands.performPrefixedCommand(source, STRESS_EDITOR && Boolean.getBoolean("particlepanel.stressNight")
+                        ? "time set midnight" : "time set noon");
                 commands.performPrefixedCommand(source, "weather clear");
                 commands.performPrefixedCommand(source, "gamerule doMobSpawning false");
                 log("setup commands sent");
@@ -383,7 +387,7 @@ public final class DevAutoTest {
         if (ticks == 60) {
             seedStressSimulation();
             stressBatchStart = com.particlepanel.render.ParticleVertexBatch.submitted();
-            log("stress seed=734993 mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
+            log("stress seed=734993 quality=" + FireworkQuality.current() + " mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
                     + " optV5A=" + com.particlepanel.panel.FireworkPhysicsEngine.OPT_V5_A
                     + " optV5B=" + com.particlepanel.render.ParticleExtractFast.ENABLED
                     + " vsync=" + client.options.enableVsync().get()
@@ -1371,6 +1375,30 @@ public final class DevAutoTest {
                         done = true;
                         return;
                     }
+                    if (!fw.devClick("act:shortcuts")) {
+                        log("viewport FAIL: shortcut entry");
+                        done = true;
+                        return;
+                    }
+                    phase = 101;
+                    ticks = 0;
+                }
+            }
+            case 101 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    if (!fw.devClick("theme:bind:play")) {
+                        log("viewport FAIL: shortcut settings");
+                        done = true;
+                        return;
+                    }
+                    fw.keyPressed(new net.minecraft.client.input.KeyEvent(256, 0, 0));
+                    fw.devClick("theme:close");
+                    phase = 102;
+                    ticks = 0;
+                }
+            }
+            case 102 -> {
+                if (ticks > 3 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
                     boolean fwGalOpened = fw.devClick("fwgal:open");
                     log("viewport fwGalleryOpened=" + fwGalOpened);
                     phase = 11;
@@ -1553,6 +1581,58 @@ public final class DevAutoTest {
                     boolean galClosed = ps.devClick("pgal:close");
                     boolean themeOpened = ps.devClick("vp:theme");
                     log("viewport galleryClosed=" + galClosed + " themeOpened=" + themeOpened);
+                    phase = 310;
+                    ticks = 0;
+                }
+            }
+            case 310 -> {
+                if (ticks > 3 && client.screen instanceof PanelScreen ps) {
+                    if (!ps.devClick("theme:page:PERFORMANCE")) {
+                        log("viewport FAIL: missing settings tabs");
+                        done = true;
+                        return;
+                    }
+                    phase = 311;
+                    ticks = 0;
+                }
+            }
+            case 311 -> {
+                if (ticks > 3 && client.screen instanceof PanelScreen ps) {
+                    var button = new MouseButtonInfo(0, 0);
+                    int y = (ps.height - Math.min(324, ps.height - 12)) / 2 + 69;
+                    var center = new MouseButtonEvent(ps.width / 2, y, button);
+                    var right = new MouseButtonEvent(ps.width, y, button);
+                    FireworkQuality previous = FireworkQuality.current();
+                    boolean previousSmoke = FireworkQuality.burstSmokeEnabled();
+                    ps.mouseClicked(center, false);
+                    ps.mouseDragged(right, ps.width / 2, 0);
+                    ps.mouseReleased(right);
+                    boolean ok = FireworkQuality.current() == FireworkQuality.FULL
+                            && ps.devClick("theme:quality:smoke")
+                            && FireworkQuality.burstSmokeEnabled() != previousSmoke
+                            && ps.devClick("theme:quality:reset") && FireworkQuality.current() == FireworkQuality.DEFAULT
+                            && !FireworkQuality.burstSmokeEnabled();
+                    if (!previous.save(previousSmoke) || !ok) {
+                        log("viewport FAIL: quality drag, burst smoke or reset");
+                        done = true;
+                        return;
+                    }
+                    shot(client, "settings_performance.png");
+                    ps.devClick("theme:page:KEYS");
+                    phase = 312;
+                    ticks = 0;
+                }
+            }
+            case 312 -> {
+                if (ticks > 3 && client.screen instanceof PanelScreen ps) {
+                    shot(client, "settings_keys.png");
+                    if (!ps.devClick("theme:bind:play")) {
+                        log("viewport FAIL: shortcut page");
+                        done = true;
+                        return;
+                    }
+                    ps.keyPressed(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
+                    ps.devClick("theme:page:APPEARANCE");
                     phase = 31;
                     ticks = 0;
                 }

@@ -39,19 +39,12 @@
   - **GitHub Release Notes** 必须采用**上下分块的全中英双语**格式（上半部分完整纯中文 + `---` 分隔线 + 下半部分完整纯英文）；
   - **Issue 正文与评论、Pull Request 正文**采用**「纯中文 + `<details><summary>🌐 English</summary>...</details>` 折叠英文」**双语格式；Milestone 描述为纯文本字段，保持简洁 `中文 / English`。
 
-## 最短命令
+## 低开销交接与复测
 
-```bash
-cd "/d/AI Agent/FILES/Program/particlepanel"
-./build.sh
-
-# 测试（Git Bash）
-cp dist/particlepanel-1.6.0+26.1.2.jar test/mods/
-rm -f test/mods/particlepanel-1.5.0+26.1.2.jar
-python make_launcher.py TestWorld "-Dparticlepanel.autotest=both"
-cmd //c test/run.bat
-# 看 test/logs/latest.log 的 [AUTOTEST] 行
-```
+- 每轮先运行 `./dev/version.ps1 status`。交接时加 `-Online` 汇总 GitHub 最新发布、未结 PR 和 Issue。核对当前分支、版本和差异，按需阅读 HANDOFF、README 对应章节。只在上下文变化时重读。
+- 一次立项、一个分支、一个版本 Issue。先查现有编号，复测沿用原 Issue。开发中在本地记录测试摘要，确认后一次更新 Issue 和独立 PR。发布说明从同一组实测结果整理，按上方双语格式发布。GitHub 写入后用编号和 SHA 核对，重试前先查是否已成功。
+- `./dev/version.ps1 check` 自动校验双版本号、构建、部署测试副本、跑 both 与 viewport。加 `-Install` 在成功后备份并同步启动器。专项压测另跑。日志只读摘要，失败再搜索对应日志。工具不执行远端写入。
+- 版本谱系见 [版本图](docs/VERSIONS.md)。新版本只补本轮关系。单发预算、全场上限和压测口径以对应版本记录为准。
 
 ## 关键文档位置
 

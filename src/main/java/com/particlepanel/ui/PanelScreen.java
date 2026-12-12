@@ -92,7 +92,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     private int dialogScroll;
 
     private final ViewportController viewport = WorkspaceState.viewport(this, new LayerViewportAdapter());
-    private final UiThemeDialog themeDialog = new UiThemeDialog();
+    private final SettingsDialog settings = new SettingsDialog();
     private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
     private final ModalWindowFrame galleryWindow = new ModalWindowFrame("pgal");
     private final Set<String> collapsedSections = new HashSet<>();
@@ -212,12 +212,12 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean hasModalDialog() {
-        return this.loadOpen || this.helpOpen || this.themeDialog.isOpen() || this.layoutDialog.isOpen() || this.presetGalleryOpen;
+        return this.loadOpen || this.helpOpen || this.settings.isOpen() || this.layoutDialog.isOpen() || this.presetGalleryOpen;
     }
 
     @Override
     public boolean isTextEditing() {
-        return this.editKey != null || this.themeDialog.isEditingHex() || this.viewport.isEditingSpeed();
+        return this.editKey != null || this.settings.editing() || this.viewport.isEditingSpeed();
     }
 
     @Override
@@ -275,8 +275,8 @@ public class PanelScreen extends Screen implements ViewportScreen {
             if (this.layoutDialog.isOpen()) {
                 this.layoutDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
-            if (this.themeDialog.isOpen()) {
-                this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
+            if (this.settings.isOpen()) {
+                this.settings.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
             if (!hasModalDialog() && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
                 drawHoverTooltip(graphics);
@@ -329,7 +329,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
         hot("e:NAME", bx, 2, nameW, 11);
         bx += nameW + 4;
 
-        bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
+        bx = topPill(g, bx, 2, "设置", "vp:theme", this.settings.isOpen());
         bx = topPill(g, bx, 2, "布局", "vp:layout", this.layoutDialog.isOpen());
         boolean altMode = ViewportController.isAltDown(Minecraft.getInstance()) || this.altOriginMode;
         bx = topPill(g, bx, 2, altMode ? "轴:原点(Alt)" : "轴:层", "vp:origin", altMode);
@@ -1226,8 +1226,8 @@ public class PanelScreen extends Screen implements ViewportScreen {
             UiAnimator.notifyClick((int) mx, (int) my);
         }
         Minecraft client = Minecraft.getInstance();
-        if (this.themeDialog.isOpen()) {
-            if (this.themeDialog.mouseClicked(mx, my, event.button())) {
+        if (this.settings.isOpen()) {
+            if (this.settings.mouseClicked(mx, my, event.button())) {
                 return true;
             }
             if (event.button() != 0) {
@@ -1378,7 +1378,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         UiFrameCache.markDirty();
-        if (this.themeDialog.mouseDragged(event.x(), event.y())) {
+        if (this.settings.mouseDragged(event.x(), event.y())) {
             return true;
         }
         if (this.scrollDrag > 0) {
@@ -1404,7 +1404,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         UiFrameCache.markDirty();
-        this.themeDialog.mouseReleased();
+        this.settings.mouseReleased();
         this.scrollDrag = 0;
         this.galleryWindow.mouseReleased();
         WorkspaceState.dockLayout().mouseReleased(ViewportController.isCtrlDown(Minecraft.getInstance()));
@@ -1426,8 +1426,8 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.galleryScrollState.wheel(scrollY, 44.0);
             return true;
         }
-        if (this.themeDialog.isOpen()) {
-            this.themeDialog.mouseScrolled(x, y, scrollY);
+        if (this.settings.isOpen()) {
+            this.settings.mouseScrolled(x, y, scrollY);
             return true;
         }
         if (this.layoutDialog.isOpen() || this.helpOpen) {
@@ -1511,13 +1511,13 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 }
             }
         }
-        if (this.themeDialog.isEditingHex() && this.themeDialog.keyPressed(event)) {
+        if (this.settings.editing() && this.settings.keyPressed(event)) {
             return true;
         }
         if (!this.viewport.isInteracting() && !WorkspaceState.dockLayout().isInteracting()
                 && ParticlePanelClient.matchesOpenKey(event)) {
-            if (this.themeDialog.isOpen()) {
-                this.themeDialog.close();
+            if (this.settings.isOpen()) {
+                this.settings.close();
             }
             if (this.layoutDialog.isOpen()) {
                 this.layoutDialog.close();
@@ -1530,7 +1530,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.onClose();
             return true;
         }
-        if (this.themeDialog.keyPressed(event)) {
+        if (this.settings.keyPressed(event)) {
             return true;
         }
         if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
@@ -1570,7 +1570,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         UiFrameCache.markDirty();
-        if (this.themeDialog.charTyped(event)) {
+        if (this.settings.charTyped(event)) {
             return true;
         }
         if (this.viewport.charTyped(event)) {
@@ -1602,7 +1602,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     private void action(String id) {
-        if (this.themeDialog.handleAction(id)) {
+        if (this.settings.handleAction(id)) {
             return;
         }
         if (this.layoutDialog.action(id)) {
@@ -1688,18 +1688,18 @@ public class PanelScreen extends Screen implements ViewportScreen {
         if (id.startsWith("vp:")) {
             switch (id.substring(3)) {
                 case "theme" -> {
-                    if (this.themeDialog.isOpen()) {
-                        this.themeDialog.close();
+                    if (this.settings.isOpen()) {
+                        this.settings.close();
                     } else {
                         this.layoutDialog.close();
-                        this.themeDialog.open();
+                        this.settings.open();
                     }
                 }
                 case "layout" -> {
                     if (this.layoutDialog.isOpen()) {
                         this.layoutDialog.close();
                     } else {
-                        this.themeDialog.close();
+                        this.settings.close();
                         this.layoutDialog.open();
                     }
                 }
@@ -2244,7 +2244,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
                 case "vp:origin" -> { title = "按住切换场景原点 / 选中层"; badge = "Alt"; }
                 case "act:close" -> { title = "关闭粒子面板"; badge = ParticlePanelClient.openKeyDisplay() + " / Esc"; }
                 case "vp:layout" -> { title = "工作区布局预设（拖拽跳过吸附）"; badge = "Ctrl"; }
-                case "vp:theme" -> title = "外观风格 / 弹窗透明度设置";
+                case "vp:theme" -> title = "设置 · 外观 / 键位 / 性能";
                 case "vp:cl" -> title = "显示 / 隐藏左侧面板";
                 case "vp:cb" -> title = "显示 / 隐藏下方时间线面板";
                 case "vp:cr" -> title = "显示 / 隐藏右侧参数面板";

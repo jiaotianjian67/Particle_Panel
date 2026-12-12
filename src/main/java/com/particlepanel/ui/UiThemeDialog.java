@@ -105,7 +105,7 @@ public final class UiThemeDialog {
         this.open = false;
     }
 
-    public void render(GuiGraphicsExtractor g, Font font, int screenW, int screenH, int mouseX, int mouseY, HotSink hots) {
+    public void render(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int mouseX, int mouseY, HotSink hots) {
         if (!this.open) {
             return;
         }
@@ -116,16 +116,6 @@ public final class UiThemeDialog {
         if (this.dragTarget != 3 && this.dragTarget != 4 && activeRgb != this.syncedFromRgb) {
             syncHsvFromActiveRgb();
         }
-
-        float openT = UiAnimator.smooth("modal:theme", 1.0f, 20.0f, 0.0f);
-        int w = Math.min(540, screenW - 14);
-        int h = Math.min(324, screenH - 12);
-        int x = (screenW - w) / 2;
-        int y = (screenH - h) / 2 + Math.round((1.0f - UiAnimator.easeOutCubic(openT)) * 6.0f);
-
-        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), UiAnimator.withAlpha(0x55000000, openT));
-        Ui.roundedFrame(g, x, y, w, h, cfg.panelRadius(), UiAnimator.withAlpha(cfg.modalBg(), openT), UiAnimator.withAlpha(cfg.accent(), openT));
-        Ui.dockHeader(g, font, x + 1, y + 1, w - 2, 14, "外观风格设置 · 当前: " + active.zh, true);
 
         // Preset strip (5 equal buttons across full dialog width)
         int py = y + 19;
