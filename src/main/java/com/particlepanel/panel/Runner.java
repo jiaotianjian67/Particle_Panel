@@ -169,8 +169,10 @@ public final class Runner {
         }
         try {
             boolean shaders = fullbright && FireworkShaderState.active();
-            float brightness = shaders ? 0.95f : 1.0f;
-            float opacity = shaders ? 0.78f : 1.0f;
+            boolean starHead = kind == SparkMotion.Kind.HEAD;
+            // Lift the sharp star point while keeping trails and other layers subdued.
+            float brightness = shaders && !starHead ? 0.95f : 1.0f;
+            float opacity = shaders ? (starHead ? 0.88f : 0.78f) : 1.0f;
             Particle particle = ParticleUtil.spawnParticle(
                     options, x, y, z, cx, cy, cz,
                     r * brightness, g * brightness, b * brightness, a * opacity, vx, vy, vz,

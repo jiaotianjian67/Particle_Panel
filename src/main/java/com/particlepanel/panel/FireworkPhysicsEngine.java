@@ -310,7 +310,7 @@ public final class FireworkPhysicsEngine {
 
             // Incandescent white-hot ignition blend on early burst ticks
             if (st.age <= 4) {
-                double hot = (5 - st.age) * (shaders ? 0.075 : 0.11) * Math.min(1.5, st.brightness);
+                double hot = (5 - st.age) * (shaders ? 0.05 : 0.09) * Math.min(1.5, st.brightness);
                 r = (float) Math.min(1.0, r + (1.0 - r) * hot);
                 g = (float) Math.min(1.0, g + (0.98 - g) * hot);
                 b = (float) Math.min(1.0, b + (0.88 - b) * hot);
@@ -331,7 +331,6 @@ public final class FireworkPhysicsEngine {
                 }
             }
 
-            int headRgb = toRgbInt(r, g, b);
             double headSize = Math.max(0.4, Math.min(4.0, st.size * (0.78 + 0.28 * st.brightness) * (lifeT > 0.75 ? 0.72 : 1.0)));
 
             if (shaders) {
@@ -346,6 +345,12 @@ public final class FireworkPhysicsEngine {
             boolean emitHead = st.age == 1 || st.strobeFreq > 0
                     || (st.age + i) % headInterval == 0;
             if (emitHead && (!hold || alpha > 0.3f)) {
+                // Increase colour separation at the same peak channel. Neutral sparks stay neutral.
+                float peak = Math.max(r, Math.max(g, b));
+                r = enhanceStarChroma(r, peak);
+                g = enhanceStarChroma(g, peak);
+                b = enhanceStarChroma(b, peak);
+                int headRgb = toRgbInt(r, g, b);
                 Runner.spawnTracked(
                         Runner.fireworkDust(headRgb, headSize),
                         px, py, pz, st.x, st.y, st.z,
@@ -816,6 +821,10 @@ public final class FireworkPhysicsEngine {
 
     private static int clampInt(int v, int min, int max) {
         return v < min ? min : (v > max ? max : v);
+    }
+
+    private static float enhanceStarChroma(float channel, float peak) {
+        return Math.max(0.0f, peak - (peak - channel) * 1.12f);
     }
 
     private static int toRgbInt(float r, float g, float b) {

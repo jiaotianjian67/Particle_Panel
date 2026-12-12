@@ -30,6 +30,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class DevAutoTest {
     private static final String MODE = System.getProperty("particlepanel.autotest");
+    public static final boolean STRESS_EDITOR = "stresseditor".equals(MODE);
     private static int phase;
     private static int ticks;
     private static int step;
@@ -72,7 +73,7 @@ public final class DevAutoTest {
                 var source = server.createCommandSourceStack();
                 var commands = server.getCommands();
                 commands.performPrefixedCommand(source, "gamemode spectator @a");
-                commands.performPrefixedCommand(source, (MODE.startsWith("perf") || MODE.equals("stress")) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
+                commands.performPrefixedCommand(source, (MODE.startsWith("perf") || (MODE.equals("stress") || STRESS_EDITOR)) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
                 commands.performPrefixedCommand(source, "difficulty peaceful");
                 commands.performPrefixedCommand(source, "time set noon");
                 commands.performPrefixedCommand(source, "weather clear");
@@ -84,7 +85,7 @@ public final class DevAutoTest {
             validated = true;
             validate();
         }
-        if (MODE.equals("stress")) {
+        if (MODE.equals("stress") || STRESS_EDITOR) {
             stressTest(client);
             return;
         }
@@ -308,30 +309,90 @@ public final class DevAutoTest {
         }
     }
 
-    private static void stressTest(Minecraft client) {
-        if (ticks == 60) {
-            Vec3 pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(60));
-            Show show = new Show();
-            show.sounds = false;
-            String[] presets = {"peony_red", "willow_gold", "crackle_gold", "strobe_white", "triple_burst_red_gold"};
-            for (int i = 0; i < 45; i++) {
-                Shot shell = new Shot(presets[i % presets.length], (i / 5) * 12);
-                shell.offX = (i % 5 - 2) * 14;
-                shell.offY = (i / 5 % 3) * 6;
-                shell.customLaunch = true;
-                shell.launchX = shell.offX;
-                shell.launchY = -40;
-                show.shots.add(shell);
+    private static final long[] STRESS_FRAMES = new long[16384];
+    private static int stressFrameCount;
+    private static long lastStressFrame;
+    private static boolean wasDense;
+    private static long stressBatchStart;
+
+    /** Samples complete frame intervals while both ends of the interval are in the dense phase. */
+    public static void sampleStressFrame() {
+        if ((!STRESS_EDITOR && !"stress".equals(MODE)) || done || ticks < 60) return;
+        boolean dense = Runner.trackedCount() >= 44000;
+        long now = System.nanoTime();
+        if (STRESS_EDITOR) DenseFrameProfiler.nextFrame(dense);
+        if (dense && wasDense && stressFrameCount < STRESS_FRAMES.length) {
+            STRESS_FRAMES[stressFrameCount++] = now - lastStressFrame;
+        }
+        lastStressFrame = now;
+        wasDense = dense;
+    }
+
+    private static void seedStressSimulation() {
+        long seed = 734993L;
+        for (Class<?> owner : new Class<?>[]{ShowRunner.class, Runner.class,
+                com.particlepanel.panel.FireworkPhysicsEngine.class}) {
+            try {
+                var field = owner.getDeclaredField("RANDOM");
+                field.setAccessible(true);
+                ((java.util.Random) field.get(null)).setSeed(seed++);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot seed the stress replay", e);
             }
-            ShowRunner.playAt(show, client, new double[]{pos.x, pos.y, pos.z});
+        }
+    }
+
+    private static void logDenseFrameTimes() {
+        if (stressFrameCount == 0) {
+            log("stress FAIL: no dense frame samples");
+            return;
+        }
+        java.util.Arrays.sort(STRESS_FRAMES, 0, stressFrameCount);
+        long total = 0;
+        for (int i = 0; i < stressFrameCount; i++) total += STRESS_FRAMES[i];
+        double fps = 1_000_000_000.0 * stressFrameCount / total;
+        double medianMs = STRESS_FRAMES[(stressFrameCount - 1) / 2] / 1_000_000.0;
+        double p95Ms = STRESS_FRAMES[(int) Math.ceil(stressFrameCount * 0.95) - 1] / 1_000_000.0;
+        log(String.format(java.util.Locale.ROOT,
+                "stress dense frames=%d avgFps=%.1f medianMs=%.2f p95Ms=%.2f batchesQuads=%d",
+                stressFrameCount, fps, medianMs, p95Ms,
+                com.particlepanel.render.ParticleVertexBatch.submitted() - stressBatchStart));
+    }
+
+    private static Show stressShow;
+
+    private static void stressTest(Minecraft client) {
+        if (ticks == 40 && STRESS_EDITOR) {
+            FireworkScreen editor = new FireworkScreen();
+            stressShow = editor.devShow();
+            populateStressShow(stressShow, client.player.getEyePosition().add(client.player.getLookAngle().scale(60)));
+            client.setScreen(editor);
+        }
+        if (ticks == 60) {
+            seedStressSimulation();
+            stressBatchStart = com.particlepanel.render.ParticleVertexBatch.submitted();
+            log("stress seed=734993 mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
+                    + " vsync=" + client.options.enableVsync().get()
+                    + " editor=" + (client.screen instanceof FireworkScreen)
+                    + " framebuffer=" + client.getWindow().getWidth() + "x" + client.getWindow().getHeight());
+            Vec3 pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(60));
+            if (stressShow == null) {
+                stressShow = new Show();
+                populateStressShow(stressShow, pos);
+            }
+            ShowRunner.playAt(stressShow, client, new double[]{pos.x, pos.y, pos.z});
         }
         if (ticks < 60) return;
         peakTracked = Math.max(peakTracked, Runner.trackedCount());
         if (ticks % 20 == 0) {
             log("stress tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
         }
-        if (ticks == 165) shot(client, "stress_45.png");
+        if (ticks == 165 && (!STRESS_EDITOR || Boolean.getBoolean("particlepanel.stressCapture"))) {
+            shot(client, "stress_45.png");
+        }
         if (ticks == 300) {
+            logDenseFrameTimes();
+            if (STRESS_EDITOR) log(DenseFrameProfiler.finish());
             ShowRunner.stop();
             Runner.clearAll();
             boolean ok = peakTracked > 0 && peakTracked <= Runner.MAX_TRACKED
@@ -339,6 +400,28 @@ public final class DevAutoTest {
                     && com.particlepanel.panel.FireworkPhysicsEngine.activeStarCount() == 0;
             log("stress " + (ok ? "PASSED" : "FAIL") + " peak=" + peakTracked);
             done = true;
+        }
+    }
+
+    private static void populateStressShow(Show show, Vec3 pos) {
+        show.shots.clear();
+        show.name = "45 发固定压测";
+        show.originMode = OriginMode.MANUAL;
+        show.manualX = pos.x;
+        show.manualY = pos.y;
+        show.manualZ = pos.z;
+        show.loop = false;
+        show.launchTrails = true;
+        show.sounds = false;
+        String[] presets = {"peony_red", "willow_gold", "crackle_gold", "strobe_white", "triple_burst_red_gold"};
+        for (int i = 0; i < 45; i++) {
+            Shot shell = new Shot(presets[i % presets.length], (i / 5) * 12);
+            shell.offX = (i % 5 - 2) * 14;
+            shell.offY = (i / 5 % 3) * 6;
+            shell.customLaunch = true;
+            shell.launchX = shell.offX;
+            shell.launchY = -40;
+            show.shots.add(shell);
         }
     }
 

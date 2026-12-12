@@ -12,7 +12,11 @@
     "GuiMixin",
     "GuiRendererMixin",
     "ParticleLightMixin",
-    "SingleQuadParticleMixin"
+    "SingleQuadParticleMixin",
+    "ParticleBatchBufferMixin",
+    "ParticleBatchPrepareMixin",
+    "ParticleBatchStorageMixin",
+    "DevFrameTimingMixin"
   ],
   "injectors": {
     "defaultRequire": 1
