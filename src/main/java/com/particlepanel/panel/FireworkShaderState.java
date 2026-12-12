@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** Optional Iris API bridge. Refresh once per render-thread client tick, not per particle. */
-final class FireworkShaderState {
+public final class FireworkShaderState {
     private static Object irisApi;
     private static Method shaderPackInUse;
     private static boolean active;
@@ -34,7 +34,7 @@ final class FireworkShaderState {
         }
     }
 
-    static boolean active() {
+    public static boolean active() {
         return active;
     }
 }

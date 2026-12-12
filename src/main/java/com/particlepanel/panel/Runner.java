@@ -149,13 +149,15 @@ public final class Runner {
             return false;
         }
         try {
-            float brightness = fullbright && FireworkShaderState.active() ? 0.90f : 1.0f;
+            boolean shaders = fullbright && FireworkShaderState.active();
+            float brightness = shaders ? 0.90f : 1.0f;
+            float opacity = shaders ? 0.78f : 1.0f;
             Particle particle = ParticleUtil.spawnParticle(
                     options, x, y, z, cx, cy, cz,
-                    r * brightness, g * brightness, b * brightness, a, vx, vy, vz,
+                    r * brightness, g * brightness, b * brightness, a * opacity, vx, vy, vz,
                     Math.max(1, life), null, 1.0, null);
             if (particle instanceof IParticle ip && kind != null) {
-                ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life));
+                ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life, opacity));
                 ip.setStep(1.0);
                 ip.setCustomMove(true);
             }

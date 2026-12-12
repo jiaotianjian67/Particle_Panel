@@ -5,6 +5,7 @@ package com.particlepanel.mixin;
 import com.noone.particleex.util.IParticle;
 import com.particlepanel.panel.FireworkGlowTracker;
 import com.particlepanel.panel.FireworkParticleAccess;
+import com.particlepanel.panel.FireworkShaderState;
 import com.particlepanel.panel.FireworkQuadAccess;
 import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -34,6 +35,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Particle.class)
 public abstract class ParticleLightMixin implements FireworkParticleAccess {
     private static final int FULL_BRIGHT = 0x00F000F0;
+    // Packed sky=9, block=11. Keep color visible at night without feeding the
+    // shader pack the saturated fullbright lightmap coordinates.
+    private static final int SHADER_FIREWORK_LIGHT = 0x009000B0;
 
     @Shadow
     protected double xo;
@@ -216,7 +220,7 @@ public abstract class ParticleLightMixin implements FireworkParticleAccess {
     @Inject(method = "getLightCoords", at = @At("HEAD"), cancellable = true)
     private void particlepanel$fullbrightLightCoords(float partialTick, CallbackInfoReturnable<Integer> cir) {
         if (this.particlepanel$fullbright) {
-            cir.setReturnValue(FULL_BRIGHT);
+            cir.setReturnValue(FireworkShaderState.active() ? SHADER_FIREWORK_LIGHT : FULL_BRIGHT);
         }
     }
 

@@ -25,21 +25,27 @@ public final class SparkMotionTest {
             };
             var reference = ClassExpression.parse(expr);
             var actual = new SparkMotion(kind, 0.123456, -0.234567, 0.345678, 0.014567, 0.8766f, 53);
-            ParticleStruct a = reference.getData(), b = actual.getData();
-            a.cr = b.cr = 0.94;
-            a.cg = b.cg = 0.78;
-            a.cb = b.cb = 0.62;
-            a.dx = b.dx = -0.8;
-            a.dy = b.dy = 0.3;
-            a.dz = b.dz = 0.7;
+            float opacity = 0.78f;
+            var dimmed = new SparkMotion(kind, 0.123456, -0.234567, 0.345678, 0.014567, 0.8766f, 53, opacity);
+            ParticleStruct a = reference.getData(), b = actual.getData(), c = dimmed.getData();
+            a.cr = b.cr = c.cr = 0.94;
+            a.cg = b.cg = c.cg = 0.78;
+            a.cb = b.cb = c.cb = 0.62;
+            a.dx = b.dx = c.dx = -0.8;
+            a.dy = b.dy = c.dy = 0.3;
+            a.dz = b.dz = c.dz = 0.7;
             for (int t = 0; t < 180; t++) {
-                a.t = b.t = t;
+                a.t = b.t = c.t = t;
                 reference.invoke();
                 actual.invoke();
+                dimmed.invoke();
                 double error = Math.abs(a.vx - b.vx) + Math.abs(a.vy - b.vy) + Math.abs(a.vz - b.vz)
                         + Math.abs(a.cr - b.cr) + Math.abs(a.cg - b.cg) + Math.abs(a.cb - b.cb)
                         + Math.abs(a.alpha - b.alpha);
                 if (!(error < 1e-10)) throw new AssertionError(kind + " tick=" + t + " error=" + error);
+                if (!(Math.abs(c.alpha - a.alpha * opacity) < 1e-10)) {
+                    throw new AssertionError(kind + " opacity at tick " + t);
+                }
             }
         }
         System.out.println("SparkMotion PASSED: " + Kind.values().length + " programs x 180 ticks");

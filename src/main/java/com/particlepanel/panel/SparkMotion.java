@@ -17,9 +17,15 @@ final class SparkMotion implements IExecutable {
     private final Kind kind;
     private final double vx, vy, vz, gravity, alpha, fade;
     private double speed = 1;
+    private final float opacity;
 
     SparkMotion(Kind kind, double vx, double vy, double vz, double gravity, float alpha, int life) {
+        this(kind, vx, vy, vz, gravity, alpha, life, 1.0f);
+    }
+
+    SparkMotion(Kind kind, double vx, double vy, double vz, double gravity, float alpha, int life, float opacity) {
         this.kind = kind;
+        this.opacity = opacity;
         double precision = kind == Kind.CRACKLE ? 1000 : 10000;
         this.vx = rounded(vx, precision);
         this.vy = rounded(vy, precision);
@@ -81,6 +87,7 @@ final class SparkMotion implements IExecutable {
                 data.alpha = Math.max(0, 0.58 * (1 - t * 0.014));
             }
         }
+        data.alpha *= opacity;
         return 0;
     }
 

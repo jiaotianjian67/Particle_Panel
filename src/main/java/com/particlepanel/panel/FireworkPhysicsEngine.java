@@ -331,8 +331,13 @@ public final class FireworkPhysicsEngine {
             int headRgb = toRgbInt(r, g, b);
             double headSize = Math.max(0.4, Math.min(4.0, st.size * (0.78 + 0.28 * st.brightness) * (lifeT > 0.75 ? 0.72 : 1.0)));
 
-            if (st.spherical && st.age <= 6) headSize *= 1.0 + (7 - st.age) * 0.026;
-            if (!shaders && st.age > 6) headSize *= 0.92;
+            if (shaders) {
+                headSize *= 0.80;
+            } else if (st.spherical && st.age <= 6) {
+                headSize *= 1.0 + (7 - st.age) * 0.026;
+            } else if (st.age > 6) {
+                headSize *= 0.92;
+            }
 
             // Spawn fullbright star head particle with smooth velocity interpolation
             boolean emitHead = st.age == 1 || st.strobeFreq > 0
@@ -344,7 +349,8 @@ public final class FireworkPhysicsEngine {
                         r, g, b, alpha,
                         st.vx * 0.75, st.vy * 0.75, st.vz * 0.75,
                         3, Kind.HEAD, 0, true);
-                if (st.age == 1 || (st.strobeFreq > 0.0 && alpha > 0.85f && RANDOM.nextFloat() < 0.28f)) {
+                if (!shaders && (st.age == 1
+                        || (st.strobeFreq > 0.0 && alpha > 0.85f && RANDOM.nextFloat() < 0.28f))) {
                     Runner.spawnTracked(
                             ParticleCatalog.FIREWORK.create(headRgb, 1.0),
                             st.x, st.y, st.z, st.x, st.y, st.z,
@@ -378,7 +384,8 @@ public final class FireworkPhysicsEngine {
                     double ty = py + (st.y - py) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
                     double tz = pz + (st.z - pz) * frac + (RANDOM.nextDouble() - 0.5) * 0.06;
 
-                    double tSize = Math.max(0.55, Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
+                    double tSize = Math.max(shaders ? 0.38 : 0.55,
+                            Math.min(3.5, headSize * (0.48 + 0.18 * RANDOM.nextDouble())));
                     double tvx = st.vx * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
                     double tvy = st.vy * 0.14 - 0.015;
                     double tvz = st.vz * 0.14 + (RANDOM.nextDouble() - 0.5) * 0.025;
@@ -594,12 +601,13 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void spawnIgnitionFlash(double[] origin, double scaleNorm, int accentColor, double brightness) {
+        boolean shaders = FireworkShaderState.active();
         int coreCount = Math.max(8, Math.min(20, (int) Math.round(14 * brightness)));
-        int warmCore = ColorUtil.lerp(0xFFFFFF, ColorUtil.vivid(accentColor, 0.45), 0.25);
+        int warmCore = ColorUtil.lerp(0xFFFFFF, ColorUtil.vivid(accentColor, 0.45), shaders ? 0.78 : 0.25);
         float cr = ((warmCore >> 16) & 0xFF) / 255f;
         float cg = ((warmCore >> 8) & 0xFF) / 255f;
         float cb = (warmCore & 0xFF) / 255f;
-        double coreSize = Math.min(4.0, 3.2 * Math.min(1.3, 0.8 + scaleNorm * 0.3));
+        double coreSize = (shaders ? 0.58 : 1) * Math.min(4.0, 3.2 * Math.min(1.3, 0.8 + scaleNorm * 0.3));
         for (int i = 0; i < coreCount; i++) {
             double ox = (RANDOM.nextDouble() - 0.5) * 0.9 * scaleNorm;
             double oy = (RANDOM.nextDouble() - 0.5) * 0.9 * scaleNorm;
@@ -611,7 +619,7 @@ public final class FireworkPhysicsEngine {
                     cr, cg, cb, 1.0f,
                     ox * 0.2, oy * 0.2, oz * 0.2,
                     6, Kind.CORE, 0, true);
-            if (i < 6) {
+            if (!shaders && i < 6) {
                 Runner.spawnTracked(
                         ParticleCatalog.GLOW.create(0xFFFFFF, 2.0),
                         origin[0] + ox * 0.5, origin[1] + oy * 0.5, origin[2] + oz * 0.5,
