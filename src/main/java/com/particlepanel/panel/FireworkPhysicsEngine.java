@@ -55,17 +55,18 @@ public final class FireworkPhysicsEngine {
         }
         EffectParams fx = effects == null ? new EffectParams() : effects.copy();
         fx.clampValues();
+        FireworkQuality quality = FireworkQuality.current();
         FireworkPhysicsProfile prof = FireworkPhysicsProfile.of(preset.family);
         double scaleNorm = Math.max(0.28, scale / 3.0) * preset.sizeScale;
         double lf = Math.max(0.4, Math.min(2.5, lifeScale));
         List<ColorFrame> frames = sanitizeFrames(colorFrames);
 
         if (prof.behavior == FireworkPhysicsProfile.Behavior.GROUND_JET) {
-            spawnGroundJet(preset, origin, scaleNorm, yawDeg, frames, lf, fx, prof, sound, client);
+            spawnGroundJet(preset, origin, scaleNorm, yawDeg, frames, lf, fx, quality, prof, sound, client);
             return;
         }
         if (preset.family == FireworkFamily.WATERFALL) {
-            spawnWaterfallCurtain(preset, origin, scaleNorm, yawDeg, frames, lf, fx, prof);
+            spawnWaterfallCurtain(preset, origin, scaleNorm, yawDeg, frames, lf, fx, quality, prof);
             return;
         }
 
@@ -83,15 +84,17 @@ public final class FireworkPhysicsEngine {
             count = Math.max(18, (int) Math.round(44 * preset.densityScale * fx.density));
         }
 
-        List<double[]> dirs = generateDirections(preset, count, text, 0);
         int life = clampInt((int) Math.round(prof.starLife * lf), 20, 320);
         double speedBase = prof.burstSpeed * Math.pow(scaleNorm, 0.85) * fx.burstPower;
         boolean spherical = "球形".equals(preset.family.category);
         if (spherical) {
             // Vary the shell radius as a unit so the slower interior stars do not erase
             // the spherical silhouette. Keep the explicit scale and burst-power controls.
-            speedBase *= (0.84 + RANDOM.nextDouble() * 0.36) * 0.87;
+            double variation = 0.84 + RANDOM.nextDouble() * 0.36;
+            speedBase *= variation * 0.87;
+            count = quality.shellCount(count, Math.pow(scaleNorm, 0.85) * fx.burstPower * variation);
         }
+        List<double[]> dirs = generateDirections(preset, count, text, 0);
         double gravBase = prof.gravity * fx.gravity;
         double dragBase = adjustDrag(prof.linearDrag, fx.drag);
         // A slightly gentler deceleration lets the slower shell keep its spread.
@@ -105,7 +108,7 @@ public final class FireworkPhysicsEngine {
                 : 0.0;
 
         emitStarWave(origin, dirs, yawDeg, speedBase, prof, dragBase, gravBase, swirlVal,
-                life, c1, c2, preset.colorMode, frames, fx,
+                life, c1, c2, preset.colorMode, frames, fx, quality,
                 preset.family == FireworkFamily.CROSSETTE ? (int) Math.max(10, life * 0.30) : 0,
                 preset.family == FireworkFamily.CRACKLE,
                 prof.behavior == FireworkPhysicsProfile.Behavior.STROBE,
@@ -118,23 +121,23 @@ public final class FireworkPhysicsEngine {
             List<double[]> innerDirs = FireworkShapes.sphere(innerCount, RANDOM);
             int innerCol = ColorUtil.vivid(preset.family == FireworkFamily.CHRYSANTHEMUM ? 0xFFF4D6 : preset.color2, 0.15);
             emitStarWave(origin, innerDirs, yawDeg, speedBase * 0.46, prof, dragBase, gravBase * 0.85, 0.0,
-                    (int) (life * 0.78), innerCol, 0xFFFFFF, ColorMode.SOLID, null, fx,
+                    (int) (life * 0.78), innerCol, 0xFFFFFF, ColorMode.SOLID, null, fx, quality,
                     0, false, false, 0.82, false);
         } else if (preset.family == FireworkFamily.DOUBLE_RING || preset.family == FireworkFamily.TRIPLE_RING) {
             List<double[]> ring2 = FireworkShapes.ring(Math.max(40, count / 2), -24, 0.65);
             emitStarWave(origin, ring2, yawDeg, speedBase * 0.74, prof, dragBase, gravBase, 0.0,
-                    (int) (life * 0.92), c2, 0xFFFFFF, ColorMode.SOLID, null, fx,
+                    (int) (life * 0.92), c2, 0xFFFFFF, ColorMode.SOLID, null, fx, quality,
                     0, false, false, 0.92, false);
             if (preset.family == FireworkFamily.TRIPLE_RING) {
                 List<double[]> ring3 = FireworkShapes.ring(Math.max(30, count / 3), 0, 0.42);
                 emitStarWave(origin, ring3, yawDeg, speedBase * 0.50, prof, dragBase, gravBase, 0.0,
-                        (int) (life * 0.85), 0xFFFFFF, c1, ColorMode.SOLID, null, fx,
+                        (int) (life * 0.85), 0xFFFFFF, c1, ColorMode.SOLID, null, fx, quality,
                         0, false, false, 0.85, false);
             }
         } else if (preset.family == FireworkFamily.SATURN) {
             List<double[]> satRing = FireworkShapes.ring(Math.max(48, count / 2), 58, 1.32);
             emitStarWave(origin, satRing, yawDeg, speedBase * 1.12, prof, dragBase, gravBase * 0.88, 0.0,
-                    life, c2, 0xFFF4DC, ColorMode.SOLID, null, fx, 0, false, false, 0.92, false);
+                    life, c2, 0xFFF4DC, ColorMode.SOLID, null, fx, quality, 0, false, false, 0.92, false);
         } else if (preset.family == FireworkFamily.DOUBLE_BURST || preset.family == FireworkFamily.TRIPLE_BURST
                 || preset.family == FireworkFamily.MULTI_BREAK) {
             final double waveSpeed = speedBase;
@@ -149,7 +152,7 @@ public final class FireworkPhysicsEngine {
                 spawnIgnitionFlash(off2, scaleNorm * 0.82, preset.color2, fx.brightness * 1.2);
                 List<double[]> pts2 = FireworkShapes.sphere(subCount2, RANDOM);
                 emitStarWave(off2, pts2, yawDeg, waveSpeed * 0.78, prof, waveDrag, gravBase, 0.0,
-                        (int) (life * 0.88), c2, 0xFFFFFF, ColorMode.GRADIENT, null, fx, 0, false, false, 0.9, false);
+                        (int) (life * 0.88), c2, 0xFFFFFF, ColorMode.GRADIENT, null, fx, quality, 0, false, false, 0.9, false);
                 if (sound && client.level != null) {
                     playSubBlast(client, off2, 0.85f, 1.15f);
                 }
@@ -164,7 +167,7 @@ public final class FireworkPhysicsEngine {
                     spawnIgnitionFlash(off3, scaleNorm * 0.70, 0xFFF4D0, fx.brightness * 1.15);
                     List<double[]> pts3 = FireworkShapes.sphere(subCount3, RANDOM);
                     emitStarWave(off3, pts3, yawDeg, waveSpeed * 0.62, prof, waveDrag, gravBase, 0.0,
-                            (int) (life * 0.80), 0xFFF7DC, c1, ColorMode.SOLID, null, fx, 0, false, true, 0.85, false);
+                            (int) (life * 0.80), 0xFFF7DC, c1, ColorMode.SOLID, null, fx, quality, 0, false, true, 0.85, false);
                     if (sound && client.level != null) {
                         playSubBlast(client, off3, 0.80f, 1.30f);
                     }
@@ -192,7 +195,7 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void spawnGroundJet(FireworkPreset preset, double[] origin, double scaleNorm, double yawDeg,
-            List<ColorFrame> frames, double lf, EffectParams fx, FireworkPhysicsProfile prof,
+            List<ColorFrame> frames, double lf, EffectParams fx, FireworkQuality quality, FireworkPhysicsProfile prof,
             boolean sound, Minecraft client) {
         int pulses = preset.family == FireworkFamily.MINE ? 3 : 22;
         int interval = preset.family == FireworkFamily.MINE ? 2 : 2;
@@ -216,7 +219,7 @@ public final class FireworkPhysicsEngine {
                     dirs.add(new double[]{Math.cos(ang) * rad, vy, Math.sin(ang) * rad});
                 }
                 emitStarWave(origin, dirs, yawDeg, prof.burstSpeed * Math.pow(scaleNorm, 0.72) * fx.burstPower,
-                        prof, dragBase, gravBase, 0.0, life, c1, c2, preset.colorMode, frames, fx, 0, false, false, 0.95, false);
+                        prof, dragBase, gravBase, 0.0, life, c1, c2, preset.colorMode, frames, fx, quality, 0, false, false, 0.95, false);
                 if (sound && client.level != null && RANDOM.nextFloat() < 0.35f) {
                     client.level.playLocalSound(origin[0], origin[1], origin[2],
                             SoundEvents.FIREWORK_ROCKET_TWINKLE, SoundSource.PLAYERS,
@@ -427,9 +430,9 @@ public final class FireworkPhysicsEngine {
                         distLod *= 3.0;
                     }
                     double rateClamped = Math.max(0.45, Math.min(1.0, effTrail));
-                    double spacing = (0.32 / rateClamped) * distLod;
+                    double spacing = (st.quality.spacing / rateClamped) * distLod;
                     st.trailAccum += stepDist;
-                    int emitCount = Math.min(3, (int) (st.trailAccum / spacing));
+                    int emitCount = Math.min(st.quality.trailLimit, (int) (st.trailAccum / spacing));
                     if (emitCount > 0) {
                         st.trailAccum -= emitCount * spacing;
                         if (st.trailAccum > spacing) {
@@ -503,7 +506,7 @@ public final class FireworkPhysicsEngine {
                 double effTrail = st.trailRate * headroom;
                 if (effTrail > 0.02 && (!hold || RANDOM.nextFloat() < 0.4f)) {
                     double stepDist = Math.sqrt(st.vx * st.vx + st.vy * st.vy + st.vz * st.vz);
-                    int subSteps = Math.max(1, Math.min(3, (int) Math.ceil(stepDist * 1.45 * effTrail)));
+                    int subSteps = Math.max(1, Math.min(st.quality.trailLimit, (int) Math.ceil(stepDist * 1.45 * effTrail)));
                     int trailRgb;
                     if (st.trailWarmGold) {
                         trailRgb = ColorUtil.lerp(0xFFE7A8, 0xFF8C24, Math.min(1.0, lifeT * 0.85));
@@ -560,7 +563,7 @@ public final class FireworkPhysicsEngine {
     }
 
     private static void spawnWaterfallCurtain(FireworkPreset preset, double[] origin, double scaleNorm, double yawDeg,
-            List<ColorFrame> frames, double lf, EffectParams fx, FireworkPhysicsProfile prof) {
+            List<ColorFrame> frames, double lf, EffectParams fx, FireworkQuality quality, FireworkPhysicsProfile prof) {
         int count = Math.max(24, (int) Math.round(90 * preset.densityScale * fx.density));
         int pulses = 14;
         double yawRad = Math.toRadians(yawDeg);
@@ -581,7 +584,7 @@ public final class FireworkPhysicsEngine {
                     double w = (RANDOM.nextDouble() - 0.5) * 1.4 * scaleNorm;
                     double rx = -u * cosY - w * sinY;
                     double rz = -u * sinY + w * cosY;
-                    ActiveStar st = new ActiveStar();
+                    ActiveStar st = new ActiveStar(quality);
                     st.x = origin[0] + rx;
                     st.y = origin[1] + (RANDOM.nextDouble() - 0.5) * 0.6;
                     st.z = origin[2] + rz;
@@ -609,7 +612,7 @@ public final class FireworkPhysicsEngine {
 
     private static void emitStarWave(double[] origin, List<double[]> dirs, double yawDeg, double speedBase,
             FireworkPhysicsProfile prof, double dragBase, double gravBase, double swirl, int life,
-            int c1, int c2, ColorMode colorMode, List<ColorFrame> frames, EffectParams fx,
+            int c1, int c2, ColorMode colorMode, List<ColorFrame> frames, EffectParams fx, FireworkQuality quality,
             int splitAt, boolean crackle, boolean strobe, double scaleWeight, boolean spherical) {
         if (dirs.isEmpty()) {
             return;
@@ -628,7 +631,9 @@ public final class FireworkPhysicsEngine {
 
             // Organic velocity jitter so bursts look natural rather than sterile geometric shells
             double jitter = 0.90 + RANDOM.nextDouble() * 0.22;
-            if (spherical && RANDOM.nextDouble() < 0.23) {
+            // Spread the existing ~23% inner stars across latitudes instead of pulling
+            // random clusters out of the outer shell. The sphere uses golden-angle order.
+            if (spherical && (i * 13 % 57) < 13) {
                 jitter *= 0.56 + RANDOM.nextDouble() * 0.26;
             }
             double vx = rx * speedBase * jitter + (RANDOM.nextDouble() - 0.5) * 0.04;
@@ -651,7 +656,7 @@ public final class FireworkPhysicsEngine {
                 starCol2 = c2;
             }
 
-            ActiveStar st = new ActiveStar();
+            ActiveStar st = new ActiveStar(quality);
             st.x = origin[0] + rx * 0.15;
             st.y = origin[1] + v * 0.15;
             st.z = origin[2] + rz * 0.15;
@@ -703,7 +708,7 @@ public final class FireworkPhysicsEngine {
         };
         int childCol = RANDOM.nextBoolean() ? 0xFFF7E0 : parent.baseRgb2;
         for (double[] d : dirs) {
-            ActiveStar child = new ActiveStar();
+            ActiveStar child = new ActiveStar(parent.quality);
             child.x = parent.x;
             child.y = parent.y;
             child.z = parent.z;
@@ -995,6 +1000,12 @@ public final class FireworkPhysicsEngine {
     }
 
     private static final class ActiveStar {
+        final FireworkQuality quality;
+
+        ActiveStar(FireworkQuality quality) {
+            this.quality = quality;
+        }
+
         double x, y, z;
         double vx, vy, vz;
         int baseRgb1;

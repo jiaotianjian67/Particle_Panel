@@ -162,8 +162,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int guideStep;
     private String exportPathInput = "";
     private String importPathInput = "";
-    private boolean shortcutsOpen;
-    private String rebindingAction;
     private Shot copiedShot;
     private final Deque<String> undoStack = new ArrayDeque<>();
     private final Deque<String> redoStack = new ArrayDeque<>();
@@ -191,7 +189,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int mouseY;
 
     private final ViewportController viewport = WorkspaceState.viewport(this, new ShotViewportAdapter());
-    private final UiThemeDialog themeDialog = new UiThemeDialog();
+    private final SettingsDialog settings = new SettingsDialog();
     private final UiLayoutDialog layoutDialog = new UiLayoutDialog();
     private final ModalWindowFrame galleryWindow = new ModalWindowFrame("fwgal");
     private final GalleryLayoutAnimator galleryAnim = new GalleryLayoutAnimator();
@@ -280,13 +278,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean hasModalDialog() {
         return this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
-                || this.aiOpen || this.shortcutsOpen || this.presetGalleryOpen
-                || this.themeDialog.isOpen() || this.layoutDialog.isOpen();
+                || this.aiOpen || this.presetGalleryOpen
+                || this.settings.isOpen() || this.layoutDialog.isOpen();
     }
 
     @Override
     public boolean isTextEditing() {
-        return this.editKey != null || this.themeDialog.isEditingHex() || this.viewport.isEditingSpeed();
+        return this.editKey != null || this.settings.editing() || this.viewport.isEditingSpeed();
     }
 
     @Override
@@ -351,17 +349,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             if (this.aiOpen) {
                 drawAiDialog(graphics);
             }
-            if (this.shortcutsOpen) {
-                drawShortcutsDialog(graphics);
-            }
             if (this.presetGalleryOpen) {
                 drawPresetGallery(graphics);
             }
             if (this.layoutDialog.isOpen()) {
                 this.layoutDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
-            if (this.themeDialog.isOpen()) {
-                this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
+            if (this.settings.isOpen()) {
+                this.settings.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
             if (!overlay && !hasModalDialog() && !this.guideActive && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
                 drawHoverTooltip(graphics);
@@ -455,7 +450,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         hot("e:NAME", bx, 2, nameW, 11);
         bx += nameW + 4;
 
-        bx = topPill(g, bx, 2, "外观", "vp:theme", this.themeDialog.isOpen());
+        bx = topPill(g, bx, 2, "设置", "vp:theme", this.settings.isOpen());
         bx = topPill(g, bx, 2, "布局", "vp:layout", this.layoutDialog.isOpen());
         boolean altHeld = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
         bx = topPill(g, bx, 2, altHeld ? "单点(Alt)" : "整体", "vp:solo", altHeld);
@@ -1763,7 +1758,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private void drawGuide(GuiGraphicsExtractor g) {
         if (this.loadOpen || this.pickerOpen || this.exportOpen || this.exportChoiceOpen
-                || this.aiOpen || this.shortcutsOpen) {
+                || this.aiOpen) {
             return;
         }
         int[] rect = guideTargetRect();
@@ -1897,32 +1892,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.show.shots.remove(this.selectedShot);
         this.selectedShot = Math.max(0, this.selectedShot - 1);
         status("已删除镜头");
-    }
-
-    private void drawShortcutsDialog(GuiGraphicsExtractor g) {
-        UiThemeConfig cfg = Ui.theme();
-        int w = Math.min(440, this.width - 16);
-        int h = Math.min(254, this.height - 16);
-        int x = (this.width - w) / 2;
-        int y = (this.height - h) / 2;
-        Ui.roundedFill(g, x + 3, y + 4, w, h, cfg.panelRadius(), 0x55000000);
-        Ui.frame(g, x, y, w, h, cfg.modalBg(), cfg.accent2());
-        Ui.dockHeader(g, this.font, x + 1, y + 1, w - 2, 14, "快捷键设置（点击一行后按新按键）", true);
-        int ry = y + 22;
-        for (int i = 0; i < ShortcutConfig.ACTIONS.length; i++) {
-            String action = ShortcutConfig.ACTIONS[i];
-            boolean rebinding = action.equals(this.rebindingAction);
-            boolean hov = hover(x + 8, ry, w - 16, 17);
-            Ui.frame(g, x + 8, ry, w - 16, 17, rebinding ? 0xFF2A4A33 : (hov ? cfg.btnFill(true, true) : cfg.panelBg()), cfg.border());
-            Ui.text(g, this.font, ShortcutConfig.LABELS[i], x + 13, ry + 4, cfg.text());
-            String keyText = rebinding ? "按新键…" : this.shortcuts.display(action);
-            Ui.text(g, this.font, keyText, x + w - 16 - Ui.textWidth(this.font, keyText), ry + 4, rebinding ? cfg.ok() : cfg.accent2());
-            hot("sc:" + action, x + 8, ry, w - 16, 17);
-            ry += 20;
-        }
-        int by = y + h - 22;
-        Ui.button(g, this.font, x + w - 76, by, 66, 15, "关闭", hover(x + w - 76, by, 66, 15), true);
-        hot("sc:close", x + w - 76, by, 66, 15);
     }
 
     private void generateAiShow() {
@@ -2174,8 +2143,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             UiAnimator.notifyClick((int) mx, (int) my);
         }
         Minecraft client = Minecraft.getInstance();
-        if (this.themeDialog.isOpen()) {
-            if (this.themeDialog.mouseClicked(mx, my, event.button())) {
+        if (this.settings.isOpen()) {
+            if (this.settings.mouseClicked(mx, my, event.button())) {
                 return true;
             }
             if (event.button() != 0) {
@@ -2269,22 +2238,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             for (int i = this.hots.size() - 1; i >= 0; i--) {
                 Hot hot = this.hots.get(i);
                 if (!hot.id.startsWith("cp:") && !hot.id.startsWith("e:picker")) {
-                    continue;
-                }
-                if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
-                    action(hot.id);
-                    return true;
-                }
-            }
-            return true;
-        }
-        if (this.shortcutsOpen) {
-            if (event.button() != 0) {
-                return true;
-            }
-            for (int i = this.hots.size() - 1; i >= 0; i--) {
-                Hot hot = this.hots.get(i);
-                if (!hot.id.startsWith("sc:")) {
                     continue;
                 }
                 if (mx >= hot.x && mx < hot.x + hot.w && my >= hot.y && my < hot.y + hot.h) {
@@ -2480,7 +2433,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         UiFrameCache.markDirty();
-        if (this.themeDialog.mouseDragged(event.x(), event.y())) {
+        if (this.settings.mouseDragged(event.x(), event.y())) {
             return true;
         }
         if (this.scrollDrag > 0) {
@@ -2518,7 +2471,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         UiFrameCache.markDirty();
         boolean wasScrollDrag = this.scrollDrag > 0;
         this.scrollDrag = 0;
-        this.themeDialog.mouseReleased();
+        this.settings.mouseReleased();
         this.galleryWindow.mouseReleased();
         WorkspaceState.dockLayout().mouseReleased(ViewportController.isCtrlDown(Minecraft.getInstance()));
         InteractivePresetPreview.mouseReleased();
@@ -2550,8 +2503,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.loadScrollState.wheel(scrollY, 30.0);
             return true;
         }
-        if (this.themeDialog.isOpen()) {
-            this.themeDialog.mouseScrolled(mx, my, scrollY);
+        if (this.settings.isOpen()) {
+            this.settings.mouseScrolled(mx, my, scrollY);
             return true;
         }
         if (this.presetGalleryOpen) {
@@ -2588,14 +2541,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     public boolean keyPressed(KeyEvent event) {
         UiFrameCache.markDirty();
         int key = event.key();
-        if (this.shortcutsOpen && this.rebindingAction != null) {
-            if (key != 256) {
-                this.shortcuts.bind(this.rebindingAction, key,
-                        (event.modifiers() & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0);
-                this.rebindingAction = null;
-            }
-            return true;
-        }
         if (this.editKey != null) {
             switch (key) {
                 case KEY_ESC -> {
@@ -2652,13 +2597,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
             }
         }
-        if (this.themeDialog.isEditingHex() && this.themeDialog.keyPressed(event)) {
+        if (this.settings.editing() && this.settings.keyPressed(event)) {
             return true;
         }
         if (!this.viewport.isInteracting() && !WorkspaceState.dockLayout().isInteracting()
                 && ParticlePanelClient.matchesOpenKey(event)) {
-            if (this.themeDialog.isOpen()) {
-                this.themeDialog.close();
+            if (this.settings.isOpen()) {
+                this.settings.close();
             }
             if (this.layoutDialog.isOpen()) {
                 this.layoutDialog.close();
@@ -2668,7 +2613,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             this.presetGalleryOpen = false;
             InteractivePresetPreview.resetDrag();
-            this.shortcutsOpen = false;
             this.aiOpen = false;
             this.exportChoiceOpen = false;
             this.exportOpen = false;
@@ -2677,10 +2621,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.onClose();
             return true;
         }
-        if (this.themeDialog.keyPressed(event)) {
+        if (this.settings.keyPressed(event)) {
             return true;
         }
-        if (!this.shortcutsOpen && !this.pickerOpen && !this.loadOpen && !this.exportOpen
+        if (!this.pickerOpen && !this.loadOpen && !this.exportOpen
                 && !this.exportChoiceOpen && !this.aiOpen && !this.presetGalleryOpen && !this.layoutDialog.isOpen()) {
             ShortcutConfig shortcuts = ShortcutConfig.get();
             if (shortcuts.matches("delete", key, event.modifiers())) {
@@ -2717,13 +2661,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 doAction(ShowRunner.isPlaying() ? "stop" : "play");
                 return true;
             }
-        }
-        if (this.shortcutsOpen) {
-            if (event.isEscape()) {
-                this.shortcutsOpen = false;
-                return true;
-            }
-            return true;
         }
         if (this.viewport.keyPressed(Minecraft.getInstance(), event, this.width, this.height)) {
             return true;
@@ -2774,7 +2711,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         UiFrameCache.markDirty();
-        if (this.themeDialog.charTyped(event)) {
+        if (this.settings.charTyped(event)) {
             return true;
         }
         if (this.viewport.charTyped(event)) {
@@ -2812,7 +2749,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void action(String id) {
-        if (this.themeDialog.handleAction(id)) {
+        if (this.settings.handleAction(id)) {
             return;
         }
         if (this.layoutDialog.action(id)) {
@@ -2904,18 +2841,18 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         if (id.startsWith("vp:")) {
             switch (id.substring(3)) {
                 case "theme" -> {
-                    if (this.themeDialog.isOpen()) {
-                        this.themeDialog.close();
+                    if (this.settings.isOpen()) {
+                        this.settings.close();
                     } else {
                         this.layoutDialog.close();
-                        this.themeDialog.open();
+                        this.settings.open();
                     }
                 }
                 case "layout" -> {
                     if (this.layoutDialog.isOpen()) {
                         this.layoutDialog.close();
                     } else {
-                        this.themeDialog.close();
+                        this.settings.close();
                         this.layoutDialog.open();
                     }
                 }
@@ -2930,14 +2867,6 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 default -> {
                 }
             }
-            return;
-        }
-        if (id.equals("sc:close")) {
-            this.shortcutsOpen = false;
-            return;
-        }
-        if (id.startsWith("sc:")) {
-            this.rebindingAction = id.substring(3);
             return;
         }
         if (id.equals("guide:next")) {
@@ -3301,7 +3230,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
             }
             case "ai" -> this.aiOpen = true;
-            case "shortcuts" -> this.shortcutsOpen = true;
+            case "shortcuts" -> this.settings.openKeys();
             case "ai:generate" -> generateAiShow();
             case "ai:cancel" -> this.aiOpen = false;
             case "stash" -> {
@@ -3926,7 +3855,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 case "vp:solo" -> { title = "切换单点移动 / 整体移动"; badge = "Alt"; }
                 case "act:close" -> { title = "关闭烟花秀面板"; badge = ParticlePanelClient.openKeyDisplay() + " / Esc"; }
                 case "vp:layout" -> { title = "工作区布局预设（拖拽跳过吸附）"; badge = "Ctrl"; }
-                case "vp:theme" -> title = "外观风格 / 弹窗透明度设置";
+                case "vp:theme" -> title = "设置 · 外观 / 键位 / 性能";
                 case "vp:cl" -> title = "显示 / 隐藏左侧烟花库";
                 case "vp:cb" -> title = "显示 / 隐藏底部时间线";
                 case "vp:cr" -> title = "显示 / 隐藏右侧参数栏";
