@@ -8,7 +8,19 @@
     "CameraMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
-    "GuiMixin"
+    "GuiGraphicsExtractorMixin",
+    "GuiMixin",
+    "GuiRendererMixin",
+    "ParticleLightMixin",
+    "SingleQuadParticleMixin",
+    "DustParticleBaseMixin",
+    "ParticleEngineAccess",
+    "ParticleGroupTickMixin",
+    "QuadParticleRenderStateMixin",
+    "ParticleBatchBufferMixin",
+    "ParticleBatchPrepareMixin",
+    "ParticleBatchStorageMixin",
+    "DevFrameTimingMixin"
   ],
   "injectors": {
     "defaultRequire": 1

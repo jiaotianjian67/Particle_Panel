@@ -40,14 +40,16 @@ public final class FireworkExpr {
         return shell(speed, drag, gravity, fade, colorDecay, 0.0, 0.0);
     }
 
-    /** Radial shell burst with an optional twinkle. */
+    /** Radial shell burst with realistic terminal-velocity gravity and an optional twinkle. */
     public static String shell(double speed, double drag, double gravity, double fade,
                                double colorDecay, double twinkleFreq, double twinkleBase) {
-        StringBuilder sb = new StringBuilder(220);
-        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(drag)).append(",t);");
-        sb.append("vy=").append(fmt(speed)).append("*dy*pow(").append(fmt(drag)).append(",t)-")
-                .append(fmt(gravity)).append("*t;");
-        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(drag)).append(",t);");
+        double effDrag = Math.max(0.55, Math.min(0.985, drag));
+        double vTerm = gravity / Math.max(0.015, 1.0 - effDrag);
+        StringBuilder sb = new StringBuilder(240);
+        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(effDrag)).append(",t);");
+        sb.append("vy=(").append(fmt(speed)).append("*dy+").append(fmt(vTerm)).append(")*pow(")
+                .append(fmt(effDrag)).append(",t)-").append(fmt(vTerm)).append(";");
+        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(effDrag)).append(",t);");
         appendAlpha(sb, fade, twinkleFreq, twinkleBase);
         appendColorDecay(sb, colorDecay);
         return sb.toString();
@@ -56,39 +58,45 @@ public final class FireworkExpr {
     /** Radial shell burst with a rotating tangential component (pinwheels / spiral galaxies). */
     public static String shellSpin(double speed, double drag, double gravity, double fade,
                                    double colorDecay, double spin) {
-        StringBuilder sb = new StringBuilder(260);
-        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(drag)).append(",t)-")
+        double effDrag = Math.max(0.55, Math.min(0.985, drag));
+        double vTerm = gravity / Math.max(0.015, 1.0 - effDrag);
+        StringBuilder sb = new StringBuilder(280);
+        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(effDrag)).append(",t)-")
                 .append(fmt(spin)).append("*z;");
-        sb.append("vy=").append(fmt(speed)).append("*dy*pow(").append(fmt(drag)).append(",t)-")
-                .append(fmt(gravity)).append("*t;");
-        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(drag)).append(",t)+")
+        sb.append("vy=(").append(fmt(speed)).append("*dy+").append(fmt(vTerm)).append(")*pow(")
+                .append(fmt(effDrag)).append(",t)-").append(fmt(vTerm)).append(";");
+        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(effDrag)).append(",t)+")
                 .append(fmt(spin)).append("*x;");
         appendAlpha(sb, fade, 0, 0);
         appendColorDecay(sb, colorDecay);
         return sb.toString();
     }
 
-    /** Directional streak (comet / meteor / rocket) with drag and gravity. */
+    /** Directional streak (comet / meteor / rocket) with drag and terminal-velocity gravity. */
     public static String directional(double vx, double vy, double vz, double drag, double gravity,
                                      double fade, double colorDecay, double twinkleFreq, double twinkleBase) {
-        StringBuilder sb = new StringBuilder(220);
-        sb.append("vx=").append(fmt(vx)).append("*pow(").append(fmt(drag)).append(",t);");
-        sb.append("vy=").append(fmt(vy)).append("*pow(").append(fmt(drag)).append(",t)-")
-                .append(fmt(gravity)).append("*t;");
-        sb.append("vz=").append(fmt(vz)).append("*pow(").append(fmt(drag)).append(",t);");
+        double effDrag = Math.max(0.55, Math.min(0.985, drag));
+        double vTerm = gravity / Math.max(0.015, 1.0 - effDrag);
+        StringBuilder sb = new StringBuilder(240);
+        sb.append("vx=").append(fmt(vx)).append("*pow(").append(fmt(effDrag)).append(",t);");
+        sb.append("vy=(").append(fmt(vy)).append("+").append(fmt(vTerm)).append(")*pow(")
+                .append(fmt(effDrag)).append(",t)-").append(fmt(vTerm)).append(";");
+        sb.append("vz=").append(fmt(vz)).append("*pow(").append(fmt(effDrag)).append(",t);");
         appendAlpha(sb, fade, twinkleFreq, twinkleBase);
         appendColorDecay(sb, colorDecay);
         return sb.toString();
     }
 
-    /** Upward spray (fountain / volcano): radial spread plus an upward impulse, then gravity. */
+    /** Upward spray (fountain / volcano): radial spread plus an upward impulse, then terminal gravity. */
     public static String upward(double speed, double up, double drag, double gravity,
                                 double fade, double colorDecay) {
-        StringBuilder sb = new StringBuilder(220);
-        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(drag)).append(",t);");
-        sb.append("vy=(").append(fmt(speed)).append("*dy+").append(fmt(up)).append(")*pow(")
-                .append(fmt(drag)).append(",t)-").append(fmt(gravity)).append("*t;");
-        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(drag)).append(",t);");
+        double effDrag = Math.max(0.55, Math.min(0.985, drag));
+        double vTerm = gravity / Math.max(0.015, 1.0 - effDrag);
+        StringBuilder sb = new StringBuilder(240);
+        sb.append("vx=").append(fmt(speed)).append("*dx*pow(").append(fmt(effDrag)).append(",t);");
+        sb.append("vy=(").append(fmt(speed)).append("*dy+").append(fmt(up)).append("+").append(fmt(vTerm))
+                .append(")*pow(").append(fmt(effDrag)).append(",t)-").append(fmt(vTerm)).append(";");
+        sb.append("vz=").append(fmt(speed)).append("*dz*pow(").append(fmt(effDrag)).append(",t);");
         appendAlpha(sb, fade, 0, 0);
         appendColorDecay(sb, colorDecay);
         return sb.toString();

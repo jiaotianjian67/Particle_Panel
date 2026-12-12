@@ -5,10 +5,13 @@ package com.particlepanel.viewport;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.gizmos.Gizmo;
+import net.minecraft.gizmos.GizmoPrimitives;
 import net.minecraft.gizmos.GizmoProperties;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.TextGizmo;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -172,19 +175,38 @@ public final class GizmoRenderer {
         Gizmos.rect(a, b, c, d, GizmoStyle.strokeAndFill(stroke, 1.0f, fill)).setAlwaysOnTop();
     }
 
-    public static void drawParabola(double[] from, double[] to, int argb, float width, boolean alwaysOnTop) {
-        int segs = 18;
-        double[] prev = GizmoMath.evalParabola(from, to, 0.0);
-        for (int i = 1; i <= segs; i++) {
-            double[] next = GizmoMath.evalParabola(from, to, i / (double) segs);
-            GizmoProperties props = Gizmos.line(
-                    new Vec3(prev[0], prev[1], prev[2]),
-                    new Vec3(next[0], next[1], next[2]),
-                    argb, width);
-            if (alwaysOnTop) {
-                props.setAlwaysOnTop();
+    /** Reuse world-space vertices while the camera moves. Either endpoint can change independently. */
+    public static final class Trajectory {
+        private static final int SEGMENTS = 18;
+        private TrajectoryGizmo geometry;
+
+        public void draw(double[] from, double[] to, int argb, float width) {
+            Vec3[] points = geometry == null ? null : geometry.points();
+            if (points == null || !matches(points[0], from) || !matches(points[SEGMENTS], to)) {
+                points = new Vec3[SEGMENTS + 1];
+                for (int i = 0; i <= SEGMENTS; i++) {
+                    double[] p = GizmoMath.evalParabola(from, to, i / (double) SEGMENTS);
+                    points[i] = new Vec3(p[0], p[1], p[2]);
+                }
+                geometry = new TrajectoryGizmo(points, argb, width);
+            } else if (geometry.argb() != argb || geometry.width() != width) {
+                geometry = new TrajectoryGizmo(points, argb, width);
             }
-            prev = next;
+            Gizmos.addGizmo(geometry).setAlwaysOnTop();
+        }
+
+        private record TrajectoryGizmo(Vec3[] points, int argb, float width) implements Gizmo {
+            @Override
+            public void emit(GizmoPrimitives primitives, float alpha) {
+                int fadedColor = ARGB.multiplyAlpha(argb, alpha);
+                for (int i = 1; i < points.length; i++) {
+                    primitives.addLine(points[i - 1], points[i], fadedColor, width);
+                }
+            }
+        }
+
+        private static boolean matches(Vec3 v, double[] point) {
+            return v != null && v.x == point[0] && v.y == point[1] && v.z == point[2];
         }
     }
 

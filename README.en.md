@@ -50,7 +50,7 @@
 
 ### 📦 Latest Release
 
-- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.7.2+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases**: 👉 **[ParticlePanel Releases (Latest: v1.8.0+26.1.2)](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - Each release provides:
   - `particlepanel-<version>+26.1.2.jar` — Universal mod jar (client + server)
   - `SHA256SUMS.txt` — Checksum file
@@ -69,7 +69,7 @@
 1. Place these three jars into your `mods/` folder:
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.2+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
+   - `particlepanel-1.8.0+26.1.2.jar` (from [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest))
 2. **Singleplayer**: Launch the Minecraft `26.1.2` Fabric client directly.
 3. **Multiplayer Server Show Playback** (`environment: "*"`):
    - Client-side particle previews work when installed on the client only.
@@ -218,6 +218,8 @@ Click **Export (导出)** at the bottom of the Fireworks Show Editor to turn any
 
 ## 📋 Changelog
 
+- **v1.8.0**: **Realistic Firework Physics & End-to-End Performance Overhaul** — Rebuilt pyrotechnic ballistics inspired by [DynFirework](https://github.com/TianKong-y/DynFirework) (quadratic air drag, blackbody cooling, multi-break/crossette/crackle/strobe physics & synced 3D gallery previews), fullbright night rendering paired with crisp, vivid no-bloom Iris shader colors; added retained offscreen UI frame caching (>1,400 FPS idle), batched UI primitives, `ParticleVertexBatch` layer vertex packing, persistent star heads & arc-length/area-preserving LOD trails, continuous mortar ascent trails, `O(N)` single-pass particle queue compaction, zero-alloc air-section fast paths, and zero-alloc particle extraction — reaching **214.3 FPS** (no shaders) and **135.2 FPS** (Iris `iterationT+3.2.0`) at 1080p 45-shot replay (see [Optimization Report](docs/OPTIMIZATION_v1.8.0-beta.5.md)).
+
 - **v1.7.2**: **Workspace Layout, Timeline & Motion Polish** — Adds draggable/resizable edge-docked panels with overlap-free snap previews and up to 5 saved layout presets; concentric corner radii, micro-interaction animations, analytical SDF anti-aliased disclosure arrows, and collapsible multi-level inspector sections; logarithmic viewport camera speed slider with direct numeric input, theme-matched tooltips with live rebindable keybind badges, exponentially smoothed wheel scrolling, dual-scroll firework timeline with redesigned rounded clips & zoom slider, and responsive horizontal-stretch 3D gallery reflow with critically damped S-curve card animations.
 - **v1.7.1**: **Visual Polish & UI/Motion Overhaul** — Introduces an Axiom-style edge-docked 3D viewport workspace, detached Voxy-safe free camera, matte 3D XYZ gizmos & parabolic launch/burst editing; 5 customizable themes (`Axiom` default / `VS` / `VS Code` / `Google` / `Win Tile`), opacity/radius/font-size sliders & 2D HSV picker; 4× oversampled SDF concentric corners, zero-flicker Unicode HiDPI font engine (36-font drawer + optical centering), real-time interactive 3D Particle & Firework galleries, full HUD/held-item hiding, and multi-layer `P` close.
 - **v1.6.0**: Full-brightness palettes with near-zero star decay and 55% twinkle floor; Perlin noise on star velocity/color and text dot-matrices; slight-arc flat patterns; randomized AI show shot parameters; file-chooser browse button for export path; fixed `Shot.copy()` copying `effects`.
@@ -274,9 +276,11 @@ src/main/java/com/particlepanel/
 ## 📦 Prerequisite Mod & Credits
 
 - **Required Prerequisite Mod**: [**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock) (by `noone89`, community-maintained edition of the CC0 mod *AnotherColorBlock*, licensed under **GNU GPL-3.0**)  
-  ParticlePanel is not a standalone particle engine — all particle spawning and expression evaluation call `AnotherColorBlock`'s `ParticleUtil` and expression system directly without bundling upstream source code. Download a matching version from [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases).
+  ParticlePanel is not a standalone particle engine — all particle spawning builds directly upon `AnotherColorBlock`'s `ParticleUtil` without bundling upstream source code. Download a matching version from [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases).
+- **Pyrotechnic Physics Reference**: [**TianKong-y/DynFirework**](https://github.com/TianKong-y/DynFirework) (licensed under **GNU GPL-3.0**)
+  The realistic pyrotechnic dynamics in the `1.8.x` series (quadratic aerodynamic drag, terminal-velocity gravity droop, incandescent blackbody ember cooling trails, Crossette splits, Crackle & Strobe behaviors) draw design inspiration from the open-source `DynFirework` project, implemented cleanly in native Java. Many thanks to its author for the inspiring open-source work.
 - **Modding Framework**: [Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **License**: Released under **[GNU GPL-3.0](LICENSE)**, fully compatible with `AnotherColorBlock`'s GPL-3.0 license. Not affiliated with `noone89`, the original CC0 author, or Mojang Studios.
+- **License**: Released under **[GNU GPL-3.0](LICENSE)**, fully compatible with `AnotherColorBlock` and `DynFirework`'s GPL-3.0 licenses. Not affiliated with `noone89`, the `DynFirework` author, the original CC0 author, or Mojang Studios.
 
 ### 🤝 Contributors
 

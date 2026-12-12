@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "particlepanel",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "name": "ParticlePanel",
-  "description": "An in-game particle preset panel and fireworks show editor for AnotherColorBlock (ParticleEx): 14 shape presets, 634 bright noise-varied firework shells (including 22 festival sets) with smoke/debris and realistic ballistics, text fireworks, draggable clip timeline, colour keyframes, and one-click command-block export. / 为 AnotherColorBlock（ParticleEx）提供的粒子面板与烟花秀编辑器：14 个形状预设、634 种全亮噪声扰动烟花（含 22 个节日套装/烟尘/坠落物/文字烟花）、可拖动时间线、颜色关键帧与一键命令方块导出。",
+  "description": "An in-game particle preset panel and fireworks show editor for AnotherColorBlock (ParticleEx), with realistic pyrotechnic physics inspired by DynFirework (GPL-3.0): 14 shape presets, 634 bright noise-varied firework shells (including 22 festival sets) with smoke/debris and realistic ballistics, text fireworks, draggable clip timeline, colour keyframes, and one-click command-block export. / 为 AnotherColorBlock（ParticleEx）提供的粒子面板与烟花秀编辑器（真实烟花物理灵感参考 GPL-3.0 开源项目 DynFirework）：14 个形状预设、634 种全亮噪声扰动烟花（含 22 个节日套装/烟尘/坠落物/文字烟花）、可拖动时间线、颜色关键帧与一键命令方块导出。",
   "authors": [
     "ParticlePanel"
   ],

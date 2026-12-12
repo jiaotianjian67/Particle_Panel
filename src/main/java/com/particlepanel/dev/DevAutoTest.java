@@ -30,6 +30,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class DevAutoTest {
     private static final String MODE = System.getProperty("particlepanel.autotest");
+    public static final boolean STRESS_EDITOR = "stresseditor".equals(MODE);
     private static int phase;
     private static int ticks;
     private static int step;
@@ -56,6 +57,7 @@ public final class DevAutoTest {
     }
 
     public static void tick(Minecraft client) {
+        if (done && Boolean.getBoolean("particlepanel.autoclose")) client.stop();
         if (MODE == null || done || client.player == null || client.level == null) {
             return;
         }
@@ -71,7 +73,7 @@ public final class DevAutoTest {
                 var source = server.createCommandSourceStack();
                 var commands = server.getCommands();
                 commands.performPrefixedCommand(source, "gamemode spectator @a");
-                commands.performPrefixedCommand(source, "tp @a ~ ~12 ~ 0 -28");
+                commands.performPrefixedCommand(source, (MODE.startsWith("perf") || (MODE.equals("stress") || STRESS_EDITOR)) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
                 commands.performPrefixedCommand(source, "difficulty peaceful");
                 commands.performPrefixedCommand(source, "time set noon");
                 commands.performPrefixedCommand(source, "weather clear");
@@ -82,6 +84,14 @@ public final class DevAutoTest {
         if (!validated && ticks == 5) {
             validated = true;
             validate();
+        }
+        if (MODE.equals("stress") || STRESS_EDITOR) {
+            stressTest(client);
+            return;
+        }
+        if (MODE.startsWith("perf")) {
+            performanceTest(client);
+            return;
         }
         if (MODE.startsWith("presets")) {
             presetTour(client);
@@ -253,6 +263,179 @@ public final class DevAutoTest {
             }
             default -> {
             }
+        }
+    }
+
+    // Identical sampling points across builds. Minecraft reports FPS over the last second.
+    private static long burstStart;
+    private static int peakTracked;
+
+    private static void performanceTest(Minecraft client) {
+        if (ticks == 60) client.setScreen(new PanelScreen());
+        if (ticks == 160) client.setScreen(new FireworkScreen());
+        if (ticks == 260) {
+            if (!MODE.equals("perfeditor")) client.setScreen(null);
+            Vec3 pos;
+            if (MODE.equals("perfeditor")) {
+                var camera = client.gameRenderer.getMainCamera();
+                pos = camera.position().add(Vec3.directionFromRotation(camera.xRot(), camera.yRot()).scale(50));
+            } else {
+                pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(50));
+            }
+            Show show = new Show();
+            show.sounds = false;
+            for (int i = 0; i < 3; i++) {
+                Shot shell = new Shot("peony_red", i * 6);
+                shell.offX = (i - 1) * 10;
+                shell.customLaunch = true;
+                shell.launchX = shell.offX;
+                shell.launchY = -40;
+                show.shots.add(shell);
+            }
+            ShowRunner.playAt(show, client, new double[]{pos.x, pos.y, pos.z});
+        }
+        if (ticks == 130 || ticks == 230 || ticks == 276 || ticks == 315) {
+            shot(client, "perf_" + ticks + ".png");
+        }
+        if (ticks == 285) burstStart = System.nanoTime();
+        if (ticks >= 285) peakTracked = Math.max(peakTracked, Runner.trackedCount());
+        if (ticks >= 90 && ticks % 20 == 10) {
+            log("perf tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
+        }
+        if (ticks == 365) {
+            log("perf 80 ticks ms=" + (System.nanoTime() - burstStart) / 1_000_000 + " peak=" + peakTracked);
+            if (MODE.equals("perfeditor")) client.setScreen(null);
+            done = true;
+        }
+    }
+
+    private static final long[] STRESS_FRAMES = new long[16384];
+    private static final String STRESS_SHOT_NAME = System.getProperty("particlepanel.stressShotName", "stress_45.png");
+    private static int stressFrameCount;
+    private static long lastStressFrame;
+    private static boolean wasDense;
+    private static long stressBatchStart;
+    private static long windowTrackedSum;
+    private static int windowTrackedSamples;
+    private static int dense44kFrames;
+
+    /** Samples complete frame intervals across the fixed peak burst plateau (ticks 130..250). */
+    public static void sampleStressFrame() {
+        if ((!STRESS_EDITOR && !"stress".equals(MODE)) || done || ticks < 60) return;
+        int trackedNow = Runner.trackedCount();
+        boolean inWindow = ticks >= 130 && ticks <= 250;
+        boolean dense44k = trackedNow >= 44000;
+        long now = System.nanoTime();
+        if (STRESS_EDITOR) DenseFrameProfiler.nextFrame(inWindow);
+        if (inWindow && wasDense && stressFrameCount < STRESS_FRAMES.length) {
+            STRESS_FRAMES[stressFrameCount++] = now - lastStressFrame;
+        }
+        if (inWindow) {
+            windowTrackedSum += trackedNow;
+            windowTrackedSamples++;
+            if (dense44k) dense44kFrames++;
+        }
+        lastStressFrame = now;
+        wasDense = inWindow;
+    }
+
+    private static void seedStressSimulation() {
+        long seed = 734993L;
+        for (Class<?> owner : new Class<?>[]{ShowRunner.class, Runner.class,
+                com.particlepanel.panel.FireworkPhysicsEngine.class}) {
+            try {
+                var field = owner.getDeclaredField("RANDOM");
+                field.setAccessible(true);
+                ((java.util.Random) field.get(null)).setSeed(seed++);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot seed the stress replay", e);
+            }
+        }
+    }
+
+    private static void logDenseFrameTimes() {
+        if (stressFrameCount == 0) {
+            log("stress FAIL: no dense frame samples");
+            return;
+        }
+        java.util.Arrays.sort(STRESS_FRAMES, 0, stressFrameCount);
+        long total = 0;
+        for (int i = 0; i < stressFrameCount; i++) total += STRESS_FRAMES[i];
+        double fps = 1_000_000_000.0 * stressFrameCount / total;
+        double medianMs = STRESS_FRAMES[(stressFrameCount - 1) / 2] / 1_000_000.0;
+        double p95Ms = STRESS_FRAMES[(int) Math.ceil(stressFrameCount * 0.95) - 1] / 1_000_000.0;
+        long avgTracked = windowTrackedSamples > 0 ? windowTrackedSum / windowTrackedSamples : 0;
+        log(String.format(java.util.Locale.ROOT,
+                "stress window(130..250) frames=%d dense44k=%d avgTracked=%d peakTracked=%d avgFps=%.1f medianMs=%.2f p95Ms=%.2f batchesQuads=%d",
+                stressFrameCount, dense44kFrames, avgTracked, peakTracked, fps, medianMs, p95Ms,
+                com.particlepanel.render.ParticleVertexBatch.submitted() - stressBatchStart));
+    }
+
+    private static Show stressShow;
+
+    private static void stressTest(Minecraft client) {
+        if (ticks == 40 && STRESS_EDITOR) {
+            FireworkScreen editor = new FireworkScreen();
+            stressShow = editor.devShow();
+            populateStressShow(stressShow, client.player.getEyePosition().add(client.player.getLookAngle().scale(60)));
+            client.setScreen(editor);
+        }
+        if (ticks == 60) {
+            seedStressSimulation();
+            stressBatchStart = com.particlepanel.render.ParticleVertexBatch.submitted();
+            log("stress seed=734993 mode=" + com.particlepanel.render.ParticleVertexBatch.ENABLED
+                    + " optV5A=" + com.particlepanel.panel.FireworkPhysicsEngine.OPT_V5_A
+                    + " optV5B=" + com.particlepanel.render.ParticleExtractFast.ENABLED
+                    + " vsync=" + client.options.enableVsync().get()
+                    + " editor=" + (client.screen instanceof FireworkScreen)
+                    + " framebuffer=" + client.getWindow().getWidth() + "x" + client.getWindow().getHeight());
+            Vec3 pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(60));
+            if (stressShow == null) {
+                stressShow = new Show();
+                populateStressShow(stressShow, pos);
+            }
+            ShowRunner.playAt(stressShow, client, new double[]{pos.x, pos.y, pos.z});
+        }
+        if (ticks < 60) return;
+        peakTracked = Math.max(peakTracked, Runner.trackedCount());
+        if (ticks % 20 == 0) {
+            log("stress tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
+        }
+        if (ticks == 165 && (!STRESS_EDITOR || Boolean.getBoolean("particlepanel.stressCapture"))) {
+            shot(client, STRESS_SHOT_NAME);
+        }
+        if (ticks == 300) {
+            logDenseFrameTimes();
+            if (STRESS_EDITOR) log(DenseFrameProfiler.finish());
+            ShowRunner.stop();
+            Runner.clearAll();
+            boolean ok = peakTracked > 0 && peakTracked <= Runner.MAX_TRACKED
+                    && Runner.trackedCount() == 0 && com.particlepanel.panel.FireworkGlowTracker.trackedCount() == 0
+                    && com.particlepanel.panel.FireworkPhysicsEngine.activeStarCount() == 0;
+            log("stress " + (ok ? "PASSED" : "FAIL") + " peak=" + peakTracked);
+            done = true;
+        }
+    }
+
+    private static void populateStressShow(Show show, Vec3 pos) {
+        show.shots.clear();
+        show.name = "45 发固定压测";
+        show.originMode = OriginMode.MANUAL;
+        show.manualX = pos.x;
+        show.manualY = pos.y;
+        show.manualZ = pos.z;
+        show.loop = false;
+        show.launchTrails = true;
+        show.sounds = false;
+        String[] presets = {"peony_red", "willow_gold", "crackle_gold", "strobe_white", "triple_burst_red_gold"};
+        for (int i = 0; i < 45; i++) {
+            Shot shell = new Shot(presets[i % presets.length], (i / 5) * 12);
+            shell.offX = (i % 5 - 2) * 14;
+            shell.offY = (i / 5 % 3) * 6;
+            shell.customLaunch = true;
+            shell.launchX = shell.offX;
+            shell.launchY = -40;
+            show.shots.add(shell);
         }
     }
 
@@ -1251,8 +1434,92 @@ public final class DevAutoTest {
                     shot(client, "viewport_parabola.png");
                     if (client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
                         fw.devClick("act:stop");
-                        fw.devClick("ws:particle");
+                        com.particlepanel.panel.Runner.clearAll();
+                        // Verify v1.8 EffectParams JSON backward-compat + round-trip + physics profile ordering
+                        com.particlepanel.panel.Show legacyShow = com.particlepanel.panel.ShowCodec.fromJson(
+                                "{\"shots\":[{\"presetId\":\"peony_red\",\"time\":0,\"effects\":{\"gravity\":1.2}}]}");
+                        boolean legacyCompatOk = legacyShow != null && legacyShow.shots.size() == 1
+                                && Math.abs(legacyShow.shots.get(0).effects.gravity - 1.2) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.burstPower - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.drag - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.brightness - 1.0) < 1e-6
+                                && Math.abs(legacyShow.shots.get(0).effects.density - 1.0) < 1e-6;
+                        com.particlepanel.panel.Show customShow = new com.particlepanel.panel.Show();
+                        com.particlepanel.panel.Shot cs = new com.particlepanel.panel.Shot("crossette_red", 0);
+                        cs.scale = 4.2;
+                        cs.effects.burstPower = 1.6;
+                        cs.effects.drag = 0.8;
+                        cs.effects.brightness = 1.5;
+                        cs.effects.density = 1.2;
+                        customShow.shots.add(cs);
+                        com.particlepanel.panel.Show roundTripShow = com.particlepanel.panel.ShowCodec.fromJson(
+                                com.particlepanel.panel.ShowCodec.compact(customShow));
+                        boolean roundTripOk = roundTripShow != null && !roundTripShow.shots.isEmpty()
+                                && Math.abs(roundTripShow.shots.get(0).scale - 4.2) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.burstPower - 1.6) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.drag - 0.8) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.brightness - 1.5) < 1e-6
+                                && Math.abs(roundTripShow.shots.get(0).effects.density - 1.2) < 1e-6;
+                        boolean paramsCompatOk = legacyCompatOk && roundTripOk;
+
+                        boolean physicsOrderOk = com.particlepanel.panel.FireworkPhysicsProfile.of(
+                                com.particlepanel.panel.FireworkFamily.WILLOW).terminalVelocity()
+                                > com.particlepanel.panel.FireworkPhysicsProfile.of(
+                                        com.particlepanel.panel.FireworkFamily.PEONY).terminalVelocity();
+
+                        if (client.player != null && client.player.connection != null) {
+                            client.player.connection.sendCommand("time set midnight");
+                        }
+                        double yawRad = Math.toRadians(com.particlepanel.viewport.EditorCamera.yaw());
+                        double pitchRad = Math.toRadians(com.particlepanel.viewport.EditorCamera.pitch());
+                        double fxDirX = -Math.sin(yawRad) * Math.cos(pitchRad);
+                        double fxDirY = -Math.sin(pitchRad);
+                        double fxDirZ = Math.cos(yawRad) * Math.cos(pitchRad);
+                        double cx = com.particlepanel.viewport.EditorCamera.x() + fxDirX * 28.0;
+                        double cy = com.particlepanel.viewport.EditorCamera.y() + fxDirY * 28.0 + 4.0;
+                        double cz = com.particlepanel.viewport.EditorCamera.z() + fxDirZ * 28.0;
+
+                        com.particlepanel.panel.EffectParams boostFx = new com.particlepanel.panel.EffectParams();
+                        boostFx.brightness = 1.4;
+                        com.particlepanel.panel.FireworkPreset chry = com.particlepanel.panel.FireworkRegistry.byId("chrysanthemum_gold");
+                        com.particlepanel.panel.FireworkPreset willow = com.particlepanel.panel.FireworkRegistry.byId("willow_gold");
+                        com.particlepanel.panel.FireworkPreset cross = com.particlepanel.panel.FireworkRegistry.byId("crossette_red");
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(chry, new double[]{cx, cy, cz},
+                                3.4, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(willow, new double[]{cx - 10.0, cy + 2.0, cz},
+                                3.2, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        com.particlepanel.panel.FireworkPhysicsEngine.spawnShell(cross, new double[]{cx + 10.0, cy + 1.0, cz},
+                                3.2, com.particlepanel.viewport.EditorCamera.yaw(), "", null, 1.0, boostFx, false, client);
+                        log("viewport v18 setup paramsCompatOk=" + paramsCompatOk + " physicsOrderOk=" + physicsOrderOk);
+                        if (!paramsCompatOk || !physicsOrderOk) {
+                            log("viewport FAIL: v18 EffectParams compat or physics ordering check failed");
+                            done = true;
+                            return;
+                        }
                     }
+                    phase = 40;
+                    ticks = 0;
+                }
+            }
+            case 40 -> {
+                if (ticks > 16 && client.screen instanceof com.particlepanel.ui.FireworkScreen fw) {
+                    int fbCount = com.particlepanel.panel.FireworkGlowTracker.trackedCount();
+                    int trkCount = com.particlepanel.panel.Runner.trackedCount();
+                    int activeStars = com.particlepanel.panel.FireworkPhysicsEngine.activeStarCount();
+                    boolean fullbrightOk = fbCount > 0 && trkCount > 80 && activeStars > 0;
+                    shot(client, "viewport_v18_firework_burst.png");
+                    log("viewport v18 fullbrightOk=" + fullbrightOk + " fullbright=" + fbCount
+                            + " tracked=" + trkCount + " activeStars=" + activeStars);
+                    if (!fullbrightOk) {
+                        log("viewport FAIL: v18 fullbright or active star tracking failed");
+                        done = true;
+                        return;
+                    }
+                    if (client.player != null && client.player.connection != null) {
+                        client.player.connection.sendCommand("time set noon");
+                    }
+                    com.particlepanel.panel.Runner.clearAll();
+                    fw.devClick("ws:particle");
                     phase = 3;
                     ticks = 0;
                 }

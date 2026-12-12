@@ -6,9 +6,9 @@
 
 - 路径：`D:\AI Agent\FILES\Program\particlepanel`
 - 目标：Minecraft **26.1.2** Fabric 模组（ParticlePanel），依赖 [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock)。
-- 当前最新正式版：**1.7.2**（`dist/particlepanel-1.7.2+26.1.2.jar`，已归档合入 `main` 并随 GitHub Releases 分发）。
+- 当前最新正式版：**1.8.0**（`dist/particlepanel-1.8.0+26.1.2.jar`，已归档合入 `main` 并随 GitHub Releases 分发）。
 - **`1.7.x` 版本系列定位**：专注于 **Mod 视觉优化与 UI / 动效重制**（已完成并合入 `main`）。
-- **`1.8.x` 版本系列定位（`beta/1.8`）**：专注于 **真实烟花物理引擎重构、高能全亮夜空渲染、物理参数同步与预览/图库重绘**。
+- **`1.8.x` 版本系列定位（`beta/1.8`）**：专注于 **真实烟花物理引擎重构、高能全亮夜空渲染、物理参数同步与预览/图库重绘，以及全链路深度性能优化**（`v1.8.0` 已完成并合入 `main`）。
 - Git 仓库：已初始化并托管于 `https://github.com/jiaotianjian67/particlepanel`（远程 `origin`，默认分支 `main`）；无 Gradle、无 CI，构建是手写 `javac`。
 
 ## 必须遵守
@@ -23,6 +23,8 @@
 
 每次用户提出开发新版本（或 Beta 迭代）时，严格按以下顺序推进，**禁止未测试确认就直接 push、合入 PR 或发布 Release**：
 
+- **默认顺延版本号规则**：每次对话中若用户未明确指定新的主/次版本号或正式发布，则默认作为当前开发版本的**下一个 Beta 版本**进行迭代。已立项版本内的继续开发、实测反馈与修复仍沿用原版本号（例如当前为 `1.8.0-beta.1`，下次未指定新版本号时默认推进为 `1.8.0-beta.2`）。
+
 1. **立项建 Issue**：先创建对应 GitHub Issue（按对话/迭代拆分，附 checklist 并关联版本 Milestone，如 `v1.7.x`）。
 2. **切分支开发与校验**：从目标分支（如 `beta/1.7`）切出特性/修复分支（如 `feat/v1.7.2-...`、`fix/...`）完成开发，运行 `./build.sh` 编译并跑通 `both`（及 `viewport` 等对应专项）回归测试。
 3. **先同步本地启动器 + `grill-me`**：将新生成的 `dist/particlepanel-<VERSION>.jar` 同步至用户本地启动器 `E:\.minecraft\versions\PWT&TACS\mods\`（同步前移除旧的 `particlepanel-*.jar` 避免冲突，校验 SHA256 一致），邀请用户进入游戏实测并持续 `grill-me` 迭代；每轮修改后重新 `./build.sh` 并同步启动器，**直到用户明确回复确认 OK**。
@@ -30,9 +32,10 @@
    - 将特性/修复分支推送到 GitHub，提交 **Pull Request 合回目标分支**（如 `beta/1.7`，正文写明 `Closes #<issue>` 以在合并时自动关闭对应 Issue），合并后按照版本树打 annotated tag 并推送；
    - 创建对应的 GitHub Release / Pre-release（附带 `.jar` 与 `SHA256SUMS.txt`），**每次推送新版本**（含 Beta / Pre-release / 正式版）都必须配上清晰完整的**更新/修复说明**（Release Notes，涵盖新增功能、Bug 修复与视觉/性能改动）；
    - **每次发布新正式版本**（包括直接从 `beta/1.7` 晋升发布的正式版，即使暂不将代码合入 `main`）都必须通过纯文档 PR 同步更新 `README.md` 及全部多语言 README（`README.en.md`、`README.ja.md`、`README.zh-TW.md`）至最新正式版本（并同步到开发分支，避免冲突；仅 Beta / Pre-release 不覆盖主页稳定版说明）；
-   - 开发测试期间持续维护长期 **`beta/1.7 -> main` Draft PR** 汇总整个 `1.7.x` 视觉/UI 重制；待确认稳定归档时，将该 Draft PR 转为正式 PR 合入 `main`。
+   - 系列归档 PR 仅在明确安排归档时创建。每个版本的独立 PR 按上述流程维护。
 - **语言与格式规范**：
-  - 所有 GitHub **Issue 与 Pull Request 标题**统一使用**中文**撰写（代码标识符、分支名、命令与版本号等专有名词可保留英文）；
+  - 每个正式版或 Beta 版本各开独立的版本 PR，正文只记录本版本的变更与验证，并用 `Closes #<issue>` 关联对应 Issue。前置版本尚未合入时，后续 PR 可先以该版本分支为基线，待前置 PR 合入后再切回目标开发分支。
+  - GitHub **版本 Issue 与 Pull Request 标题**统一写为 **`[v<版本号>] 中文标题`**，例如 `[v1.8.0-beta.2] 优化烟花秀性能与升空尾迹`。代码标识符、分支名与命令可保留英文。
   - **GitHub Release Notes** 必须采用**上下分块的全中英双语**格式（上半部分完整纯中文 + `---` 分隔线 + 下半部分完整纯英文）；
   - **Issue 正文与评论、Pull Request 正文**采用**「纯中文 + `<details><summary>🌐 English</summary>...</details>` 折叠英文」**双语格式；Milestone 描述为纯文本字段，保持简洁 `中文 / English`。
 

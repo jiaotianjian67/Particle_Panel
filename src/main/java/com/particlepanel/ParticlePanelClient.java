@@ -89,6 +89,7 @@ public final class ParticlePanelClient implements ClientModInitializer {
             processFirstRun(client);
             com.particlepanel.viewport.EditorCamera.tick(client);
             com.particlepanel.panel.Runner.tick(client);
+            com.particlepanel.panel.FireworkPhysicsEngine.tick(client);
             com.particlepanel.panel.ShowRunner.tick(client);
             com.particlepanel.dev.DevAutoTest.tick(client);
         });

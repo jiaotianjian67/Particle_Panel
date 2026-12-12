@@ -15,10 +15,10 @@ import java.util.Random;
  * flash, a lingering sparkle layer and sometimes falling embers for a more spectacular look.</p>
  */
 public final class FireworkPreset {
-    private static final double SHELL_SPEED = 3.0;
-    private static final double SHELL_DRAG = 0.72;
-    private static final double SHELL_GRAVITY = 0.0008;
-    private static final double COLOR_DECAY = 0.997;
+    private static final double SHELL_SPEED = 4.2;
+    private static final double SHELL_DRAG = 0.922;
+    private static final double SHELL_GRAVITY = 0.016;
+    private static final double COLOR_DECAY = 0.9985;
 
     public final FireworkFamily family;
     public final String id;
@@ -792,9 +792,14 @@ public final class FireworkPreset {
         if (points.isEmpty() || speed <= 0) {
             return;
         }
+        FireworkPhysicsProfile prof = FireworkPhysicsProfile.of(this.family);
+        double adjSpeed = speed * this.fx.burstPower;
+        double effDrag = Math.max(0.75, Math.min(0.985, 1.0 - (1.0 - Math.max(prof.linearDrag * 0.92, drag)) * this.fx.drag));
+        double effGrav = Math.max(gravity, prof.gravity * 0.65) * this.fx.gravity;
+        double effSize = Math.min(4.0, size * (0.85 + 0.15 * this.fx.brightness));
         Layer layer = makeLayer(points, radius, seedFactor, thickness, life, delay, frames, ColorMode.GRADIENT,
-                particle, size, yawDeg,
-                FireworkExpr.shell(speed, drag, gravity * this.fx.gravity, 1.0 / Math.max(20, life), decay,
+                particle, effSize, yawDeg,
+                FireworkExpr.shell(adjSpeed, effDrag, effGrav, 1.0 / Math.max(20, life), decay,
                         twinkleFreq * this.fx.twinkle, twinkleBase));
         scene.layers.add(layer);
     }
@@ -807,9 +812,14 @@ public final class FireworkPreset {
         if (points.isEmpty()) {
             return;
         }
+        FireworkPhysicsProfile prof = FireworkPhysicsProfile.of(this.family);
+        double adjSpeed = speed * this.fx.burstPower;
+        double effDrag = Math.max(0.75, Math.min(0.985, 1.0 - (1.0 - Math.max(prof.linearDrag * 0.92, drag)) * this.fx.drag));
+        double effGrav = Math.max(gravity, prof.gravity * 0.65) * this.fx.gravity;
+        double effSize = Math.min(4.0, size * (0.85 + 0.15 * this.fx.brightness));
         Layer layer = makeLayer(points, radius, seedFactor, thickness, life, 0, frames, ColorMode.GRADIENT,
-                particle, size, yawDeg,
-                FireworkExpr.shellSpin(speed, drag, gravity * this.fx.gravity, 1.0 / Math.max(20, life), decay, spin));
+                particle, effSize, yawDeg,
+                FireworkExpr.shellSpin(adjSpeed, effDrag, effGrav, 1.0 / Math.max(20, life), decay, spin));
         scene.layers.add(layer);
     }
 

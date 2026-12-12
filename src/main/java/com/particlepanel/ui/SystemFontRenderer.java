@@ -17,7 +17,6 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -113,6 +112,13 @@ public final class SystemFontRenderer {
             resetAtlas();
         }
         ensureFontState(true);
+    }
+
+    static boolean hasPendingReset() {
+        return pendingReset && useSystemFont();
+    }
+
+    static void flush() {
         if (dirty && texture != null) {
             texture.upload();
             dirty = false;
@@ -196,10 +202,7 @@ public final class SystemFontRenderer {
             }
         }
 
-        if (dirty) {
-            texture.upload();
-            dirty = false;
-        }
+        if (dirty && !(Minecraft.getInstance().screen instanceof com.particlepanel.viewport.ViewportScreen)) flush();
 
         float inv = 1.0f / activeOversample;
         if (shadow) {
@@ -220,7 +223,10 @@ public final class SystemFontRenderer {
         frameHasDrawn = true;
     }
 
+    private static final BatchedQuadRenderState.Builder GLYPH_RUN = new BatchedQuadRenderState.Builder(32);
+
     private static void drawGlyphRun(GuiGraphicsExtractor g, String text, int argb) {
+        GLYPH_RUN.reset();
         float penX = 0f;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
@@ -233,12 +239,13 @@ public final class SystemFontRenderer {
             if (gl.physW > 0 && gl.physH > 0) {
                 int gx = Math.round(penX) + gl.physOffsetX;
                 int gy = gl.physOffsetY;
-                g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, gx, gy,
-                        (float) gl.u, (float) gl.v, gl.physW, gl.physH,
-                        gl.physW, gl.physH, ATLAS_SIZE, ATLAS_SIZE, argb);
+                float uv = 1f / ATLAS_SIZE;
+                GLYPH_RUN.addQuad(gx, gy, gx + gl.physW, gy + gl.physH,
+                        gl.u * uv, gl.v * uv, (gl.u + gl.physW) * uv, (gl.v + gl.physH) * uv, argb);
             }
             penX += gl.physAdvance;
         }
+        GLYPH_RUN.submit(g, texture);
     }
 
     private static float measureAdvancePhys(int cp) {

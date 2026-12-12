@@ -50,7 +50,7 @@
 
 ### 📦 最新版本下載
 
-- **GitHub Releases 下載頁**：👉 **[ParticlePanel Releases（最新正式版 v1.7.2+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases 下載頁**：👉 **[ParticlePanel Releases（最新正式版 v1.8.0+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - 每次發佈提供以下檔案：
   - `particlepanel-<版本>+26.1.2.jar` — 模組本體（客戶端 + 伺服器端通用）
   - `SHA256SUMS.txt` — 校驗和檔案
@@ -69,7 +69,7 @@
 1. 下載並放入 `mods/` 目錄：
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.2+26.1.2.jar`（來自本倉庫 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
+   - `particlepanel-1.8.0+26.1.2.jar`（來自本倉庫 [Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest)）
 2. **單人遊玩**：直接啟動 Minecraft `26.1.2` Fabric 客戶端即可。
 3. **多人伺服器復刻**（`environment: "*"`）：
    - 僅自己預覽粒子：只裝客戶端即可；
@@ -218,6 +218,8 @@
 
 ## 📋 版本更新日誌
 
+- **v1.8.0**：**真實煙火物理引擎重構 & 全鏈路深度效能最佳化正式版**——參考 [DynFirework](https://github.com/TianKong-y/DynFirework) 物理動力學重構二階空氣阻力、黑體冷卻、雙/三連裂、菊花/柳樹/棕櫚/交叉分裂/劈啪/頻閃與同步 3D 預覽/圖庫渲染；夜間強制全亮並針對 Iris（`iterationT+3.2.0`）調校無過曝高飽和色彩與清晰星頭；引入 `UiFrameCache` 離屏 UI 影格快取（靜置 >1,400 FPS）、UI 圖元合批、`ParticleVertexBatch` 連續頂點批次寫入、持久星頭與三維弧長距離採樣/視距面積守恆 LOD、連續迫擊砲升空尾焰，以及 `O(N)` 單趟粒子回收/單遍原生步進/零分配粒子擷取，1080p 45 發固定壓測無光影平均幀率提升至 **214.3 FPS**、Iris 光影下提升至 **135.2 FPS**（詳見[最佳化與測試報告](docs/OPTIMIZATION_v1.8.0-beta.5.md)）。
+
 - **v1.7.2**：**互動工作區與動效體驗升級正式版**——支援停靠面板拖曳佈局、智慧吸附預覽與 5 套佈局預設儲存；引入同心圓角、微互動脈衝動畫、4× 超取樣 SDF 摺疊箭頭與多層級可摺疊參數區；新增視口攝影機非線性速度滑桿＋數值輸入框、動態自訂按鍵提示 Tooltip、全介面平滑阻尼滾輪、雙軸捲動新樣式煙火時間軸（同步縮放滑桿），以及橫向拉伸自動增欄與臨界阻尼 S 曲線重排動畫的 3D 圖庫彈窗。
 - **v1.7.1**：**視覺優化與 UI/動效重製正式版**——上線 Axiom 風格 3D 視口工作區、脫離玩家自由相機（Voxy 零跳變）、啞光 3D 座標軸與發射/爆炸點拋物線編輯；新增 5 套可自訂主題（`Axiom` 預設 / `VS` / `VS Code` / `Google` / `Win磁貼`）、透明度/圓角/字號滑桿與 2D HSV 取色器；引入 4× 超取樣解析 SDF 同心圓角、零閃爍 Unicode 高清系統字體（36 項抽屜 + 光學垂直置中）、粒子與煙火雙 3D 互動預設圖庫，以及完整 HUD/手持物隱藏與多層級 `P` 鍵直關。
 - **v1.6.0**：全面提亮（同色系拉滿亮度、主星幾乎不衰減、閃爍最低保留 55%）；星點速度/色彩與文字點陣加入柏林雜訊擾動；平面圖案改為輕微弧面；AI 編排時間/時長/升空/散布全隨機；匯出目錄支援「瀏覽…」選擇器；修復 `Shot.copy()` 複製 `effects`。
@@ -274,9 +276,11 @@ src/main/java/com/particlepanel/
 ## 📦 前置模組與致謝
 
 - **核心前置模組**：[**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock)（作者：`noone89`，基於 CC0 協議原模組 *AnotherColorBlock* 的社群維護版，採用 **GNU GPL-3.0** 協議）  
-  ParticlePanel 並非獨立粒子渲染引擎——所有粒子的實際產生與運算式求值均直接呼叫 `AnotherColorBlock` 的 `ParticleUtil` 與運算式系統，未複製或重打包前置模組原始碼。請務必前往原倉庫支持或下載相符版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
+  ParticlePanel 並非獨立粒子渲染引擎——所有粒子的實際產生均直接依托 `AnotherColorBlock` 的 `ParticleUtil` 基礎能力，未複製或重打包前置模組原始碼。請務必前往原倉庫支持或下載相符版本（[Releases](https://github.com/noone89A/AnotherColorBlock/releases)）。
+- **物理與視覺參考**：[**TianKong-y/DynFirework**](https://github.com/TianKong-y/DynFirework)（採用 **GNU GPL-3.0** 協議）
+  本模組 `1.8.x` 系列的真實煙火動力學參考（二次空氣阻力/終端速度重力垂墜、全亮黑體冷卻尾跡、Crossette/Crackle/Strobe 等煙火物理行為設計）靈感源自開源專案 `DynFirework`，並在本專案中以乾淨的 Java 原生實作重新建構；感謝原作者的探索與開源貢獻。
 - **依賴框架**：[Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **開源協議**：本專案以 **[GNU GPL-3.0](LICENSE)** 協議開源，與前置模組 `AnotherColorBlock` 的 GPL-3.0 協議完全相容；本專案與 `noone89`、原 CC0 作品作者及 Mojang Studios 均無任何隸屬、贊助或認可關係。
+- **開源協議**：本專案以 **[GNU GPL-3.0](LICENSE)** 協議開源，與前置模組 `AnotherColorBlock` 及參考專案 `DynFirework` 的 GPL-3.0 協議完全相容；本專案與 `noone89`、`DynFirework` 作者、原 CC0 作品作者及 Mojang Studios 均無任何隸屬、贊助或認可關係。
 
 ### 🤝 貢獻者 / Contributors
 

@@ -97,6 +97,16 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int timelineY;
     private int timelineW;
     private int timelineH;
+    private int playbackInfoWidth;
+    private int playbackInfoRight;
+    private int playbackInfoAge = -1;
+    private long playbackParticleSampleNs;
+    private String playbackParticleText = "粒子 0";
+    private int playbackParticleWidth;
+    private int fittedPlaybackWidth;
+    private int playbackInfoDuration = -1;
+    private int fittedInfoWidth = -1;
+    private String fittedPlaybackInfo = "";
     private int timelineTrackX;
     private int timelineTrackY;
     private int timelineTrackW;
@@ -127,6 +137,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int timelineLanesViewH;
     private int timelineLanesTop;
     private int[] timelineLanes = new int[0];
+    private final int[] laneEnds = new int[64];
+    private final java.util.ArrayList<GizmoRenderer.Trajectory> trajectories = new java.util.ArrayList<>();
     private int timelineLaneHeight = TIMELINE_LANE_H;
     private double timelineScale;
     private int timelineSpan;
@@ -221,6 +233,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     protected void init() {
+        UiFrameCache.markDirty();
         super.init();
         Minecraft client = Minecraft.getInstance();
         double[] base = ShowRunner.resolveOrigin(client, this.show);
@@ -231,6 +244,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public void removed() {
+        UiFrameCache.releaseResources();
         EditorCamera.deactivate();
         super.removed();
     }
@@ -283,17 +297,30 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor main, int mouseX, int mouseY, float partialTick) {
+        if (this.statusTicks > 0) this.statusTicks--;
+        boolean separatePlayback = canSeparatePlayback();
+        GuiGraphicsExtractor graphics = UiFrameCache.begin(main, this, this.viewport, mouseX, mouseY,
+                this.statusTicks > 0, this.presetScrollState.isMoving()
+                || this.editorScrollState.isMoving()
+                || this.timelineVScrollState.isMoving() || this.guideActive, separatePlayback);
+        if (graphics == null) {
+            this.mouseX = mouseX;
+            this.mouseY = mouseY;
+            this.viewport.updateFrame(Minecraft.getInstance(), mouseX, mouseY, this.width, this.height);
+            if (separatePlayback) drawPlaybackOverlay(main);
+            return;
+        }
+        boolean overlay = separatePlayback && graphics != main;
         try {
+            this.fittedInfoWidth = -1;
             UiAnimator.beginFrame();
             PresetPreviewAtlas.beginFrame();
             SystemFontRenderer.beginFrame();
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
-            if (this.statusTicks > 0) {
-                this.statusTicks--;
-            }
+
             if (this.selectedShot >= this.show.shots.size()) {
                 this.selectedShot = this.show.shots.size() - 1;
             }
@@ -301,7 +328,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 this.selectedShot = 0;
             }
             rebuildFiltered();
-            drawMain(graphics);
+            drawMain(graphics, overlay);
             this.viewport.updateFrame(Minecraft.getInstance(), mouseX, mouseY, this.width, this.height);
             if (!hasModalDialog()) {
                 boolean alt = ViewportController.isAltDown(Minecraft.getInstance()) || this.soloPointMode;
@@ -336,7 +363,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             if (this.themeDialog.isOpen()) {
                 this.themeDialog.render(graphics, this.font, this.width, this.height, mouseX, mouseY, this::hot);
             }
-            if (!hasModalDialog() && !this.guideActive && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
+            if (!overlay && !hasModalDialog() && !this.guideActive && !WorkspaceState.dockLayout().isInteracting() && !this.viewport.isInteracting()) {
                 drawHoverTooltip(graphics);
             }
             if (this.guideActive) {
@@ -349,6 +376,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             this.hots.clear();
             graphics.text(this.font, "烟花秀面板绘制出错，请查看日志", 8, 8, 0xFFFF6666);
+            UiFrameCache.markDirty();
+        } finally {
+            UiFrameCache.finish(main, graphics);
+            if (overlay) drawPlaybackOverlay(main);
         }
     }
 
@@ -391,7 +422,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     // drawing
     // ------------------------------------------------------------------
 
-    private void drawMain(GuiGraphicsExtractor g) {
+    private void drawMain(GuiGraphicsExtractor g, boolean overlay) {
         UiThemeConfig cfg = Ui.theme();
         DockLayoutManager dock = WorkspaceState.dockLayout();
         int tileGap = cfg.tileGapPx();
@@ -443,24 +474,17 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         topPill(g, rightCtrlX + 36, 2, colIns ? "+右" : "右", "vp:cr", !colIns);
         topPill(g, rightCtrlX + 54, 2, "×", "act:close", false);
 
-        String info;
-        int infoColor;
+        this.playbackInfoRight = rightCtrlX - 4;
+        this.playbackInfoWidth = rightCtrlX - bx - 6;
         if (ShowRunner.isPlaying()) {
-            int age = ShowRunner.age();
-            int duration = Math.max(1, ShowRunner.duration());
-            info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
-            infoColor = cfg.ok();
-        } else if (this.statusTicks > 0) {
-            info = this.status;
-            infoColor = cfg.warn();
-        } else {
-            info = this.show.shots.size() + "发 · " + Ui.fmt(this.show.durationTicks() / 20.0, 1) + "s";
-            infoColor = cfg.textDim();
-        }
-        int infoAvail = rightCtrlX - bx - 6;
-        if (infoAvail > 24) {
-            String fittedInfo = Ui.fit(this.font, info, infoAvail);
-            Ui.text(g, this.font, fittedInfo, rightCtrlX - 4 - Ui.textWidth(this.font, fittedInfo), 4, infoColor);
+            if (!overlay) drawPlaybackTime(g);
+        } else if (this.playbackInfoWidth > 24) {
+            boolean hasStatus = this.statusTicks > 0;
+            String info = hasStatus ? this.status
+                    : this.show.shots.size() + "发 · " + Ui.fmt(this.show.durationTicks() / 20.0, 1) + "s";
+            String fitted = Ui.fit(this.font, info, this.playbackInfoWidth);
+            Ui.text(g, this.font, fitted, this.playbackInfoRight - Ui.textWidth(this.font, fitted),
+                    4, hasStatus ? cfg.warn() : cfg.textDim());
         }
 
         // Draw docked panels first, then floating panels so floating frames stack cleanly above
@@ -490,7 +514,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 switch (id) {
                     case LIBRARY -> drawLibrary(g, r[0], r[1], r[2], r[3]);
                     case INSPECTOR -> drawEditor(g, r[0], r[1], r[2], r[3]);
-                    case TIMELINE -> drawTimeline(g, r[0], r[1], r[2], r[3]);
+                    case TIMELINE -> drawTimeline(g, r[0], r[1], r[2], r[3], overlay);
                 }
                 g.disableScissor();
             }
@@ -909,7 +933,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
         ry = section(g, innerX, ry, innerW, "物理效果", "phys", false);
         float physExp = secExpandT("phys");
-        int physVisH = Math.round((6 * 12) * physExp);
+        int physVisH = Math.round((10 * 12) * physExp);
         if (physVisH > 0) {
             int clipTop = Math.max(listY, ry);
             int clipBot = Math.min(listY + listH, ry + physVisH);
@@ -919,7 +943,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 boolean prevSup = this.suppressHot;
                 this.suppressHot = prevSup || isSecCollapsed("phys");
                 int cy = ry;
+                cy = valueRow(g, innerX, cy, innerW, labelW, "爆裂初速", "POWER", Ui.fmt(shot.effects.burstPower, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "空气阻力", "DRAG", Ui.fmt(shot.effects.drag, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "重力", "GRAV", Ui.fmt(shot.effects.gravity, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "亮度闪光", "BRIGHT", Ui.fmt(shot.effects.brightness, 2));
+                cy = valueRow(g, innerX, cy, innerW, labelW, "粒子密度", "DENSITY", Ui.fmt(shot.effects.density, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "闪烁", "TWINKLE", Ui.fmt(shot.effects.twinkle, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "尾焰", "TRAIL", Ui.fmt(shot.effects.trail, 2));
                 cy = valueRow(g, innerX, cy, innerW, labelW, "碎屑", "DEBRIS", Ui.fmt(shot.effects.debris, 2));
@@ -1083,7 +1111,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 + (preset.colorMode == ColorMode.GRADIENT ? " → #" + Integer.toHexString(preset.color2).toUpperCase() : "");
     }
 
-    private void drawTimeline(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+    private void drawTimeline(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean overlay) {
         UiThemeConfig cfg = Ui.theme();
         boolean shaded = WorkspaceState.dockLayout().isShaded(UiLayoutConfig.DockId.TIMELINE);
         this.timelineX = x;
@@ -1202,11 +1230,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         g.fill(trackX, lanesTop - 1, trackX + trackW, lanesTop, cfg.border());
         g.disableScissor();
 
-        computeTimelineLanes();
-        int laneCount = 1;
-        for (int lane : this.timelineLanes) {
-            laneCount = Math.max(laneCount, lane + 1);
-        }
+        int laneCount = computeTimelineLanes();
         this.timelineLaneHeight = TIMELINE_LANE_H;
         int totalLanesH = laneCount * TIMELINE_LANE_H + 4;
         this.timelineLanesTotalH = totalLanesH;
@@ -1269,10 +1293,9 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                         selected ? 0xFFFFFFFF : cfg.text());
             }
         }
-        int head = ShowRunner.isPlaying() ? ShowRunner.age() : (selectedShot() == null ? 0 : selectedShot().time);
-        int hx = trackX + (int) ((head - this.timelineOffset) * this.timelineScale);
-        if (hx >= trackX && hx <= trackX + trackW) {
-            g.fill(hx, lanesTop, hx + 1, lanesTop + lanesViewH, 0xFFFF6688);
+        if (!overlay) {
+            int head = ShowRunner.isPlaying() ? ShowRunner.age() : (selectedShot() == null ? 0 : selectedShot().time);
+            drawPlayhead(g, head);
         }
         g.disableScissor();
         if (requestEdgeResize && !hasModalDialog() && !WorkspaceState.dockLayout().isInteracting()) {
@@ -1293,6 +1316,59 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         this.timelineScrollRect[3] = hBarH;
         Ui.horizontalScrollBar(g, "fw:tlpan", trackX, barY, trackW, hBarH,
                 this.timelineOffset, Math.max(0, end - span), end, this.mouseX, this.mouseY, this.scrollDrag == 3);
+    }
+
+    // Floating windows can overlap the timeline. Preserve their original draw order.
+    private boolean canSeparatePlayback() {
+        if (!ShowRunner.isPlaying()) return false;
+        UiLayoutConfig.LayoutSnapshot layout = UiLayoutConfig.get().active();
+        return layout.get(UiLayoutConfig.DockId.LIBRARY).zone != UiLayoutConfig.DockZone.FLOATING
+                && layout.get(UiLayoutConfig.DockId.INSPECTOR).zone != UiLayoutConfig.DockZone.FLOATING
+                && layout.get(UiLayoutConfig.DockId.TIMELINE).zone != UiLayoutConfig.DockZone.FLOATING;
+    }
+
+    private void drawPlaybackOverlay(GuiGraphicsExtractor graphics) {
+        drawPlaybackTime(graphics);
+        if (this.timelineW > 0 && this.timelineLanesViewH > 0) {
+            drawPlayhead(graphics, ShowRunner.age());
+        }
+        drawHoverTooltip(graphics);
+        SystemFontRenderer.flush();
+    }
+
+    private void drawPlaybackTime(GuiGraphicsExtractor graphics) {
+        if (this.playbackInfoWidth <= 24) return;
+        int age = ShowRunner.age();
+        int duration = Math.max(1, ShowRunner.duration());
+        if (age != this.playbackInfoAge || duration != this.playbackInfoDuration
+                || this.playbackInfoWidth != this.fittedInfoWidth) {
+            this.playbackInfoAge = age;
+            this.playbackInfoDuration = duration;
+            this.fittedInfoWidth = this.playbackInfoWidth;
+            String info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
+            this.fittedPlaybackInfo = Ui.fit(this.font, info, this.playbackInfoWidth);
+            this.fittedPlaybackWidth = Ui.textWidth(this.font, this.fittedPlaybackInfo);
+        }
+        int timeX = this.playbackInfoRight - this.fittedPlaybackWidth;
+        long now = System.nanoTime();
+        if (now - this.playbackParticleSampleNs >= 100_000_000L) {
+            this.playbackParticleSampleNs = now;
+            this.playbackParticleText = "粒子 " + Runner.trackedCount();
+            this.playbackParticleWidth = Ui.textWidth(this.font, this.playbackParticleText);
+        }
+        if (this.playbackParticleWidth + this.fittedPlaybackWidth + 8 <= this.playbackInfoWidth) {
+            Ui.text(graphics, this.font, this.playbackParticleText,
+                    timeX - this.playbackParticleWidth - 8, 4, Ui.theme().textDim());
+        }
+        Ui.text(graphics, this.font, this.fittedPlaybackInfo, timeX, 4, Ui.theme().ok());
+    }
+
+    private void drawPlayhead(GuiGraphicsExtractor graphics, int tick) {
+        int x = this.timelineTrackX + (int) ((tick - this.timelineOffset) * this.timelineScale);
+        if (x >= this.timelineTrackX && x < this.timelineTrackX + this.timelineTrackW) {
+            graphics.fill(x, this.timelineLanesTop, x + 1,
+                    this.timelineLanesTop + this.timelineLanesViewH, 0xFFFF6688);
+        }
     }
 
     private static double timelineZoomToNorm(int span, int maxSpan) {
@@ -2091,6 +2167,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        UiFrameCache.markDirty();
         double mx = event.x();
         double my = event.y();
         if (event.button() == 0) {
@@ -2335,23 +2412,26 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         return true;
     }
 
-    private void computeTimelineLanes() {
+    private int computeTimelineLanes() {
         int n = this.show.shots.size();
-        this.timelineLanes = new int[n];
-        int[] laneEnd = new int[64];
+        if (this.timelineLanes.length != n) this.timelineLanes = new int[n];
+        java.util.Arrays.fill(laneEnds, 0);
+        int count = 1;
         for (int i = 0; i < n; i++) {
             Shot shot = this.show.shots.get(i);
             int end = shot.time + Math.max(10, shot.effectiveDuration());
             int lane = 0;
-            while (lane < laneEnd.length && laneEnd[lane] > shot.time) {
+            while (lane < laneEnds.length && laneEnds[lane] > shot.time) {
                 lane++;
             }
-            if (lane >= laneEnd.length) {
-                lane = laneEnd.length - 1;
+            if (lane >= laneEnds.length) {
+                lane = laneEnds.length - 1;
             }
             this.timelineLanes[i] = lane;
-            laneEnd[lane] = end;
+            laneEnds[lane] = end;
+            count = Math.max(count, lane + 1);
         }
+        return count;
     }
 
     private int clipAt(double mx, double my) {
@@ -2399,6 +2479,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        UiFrameCache.markDirty();
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
@@ -2434,6 +2515,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        UiFrameCache.markDirty();
         boolean wasScrollDrag = this.scrollDrag > 0;
         this.scrollDrag = 0;
         this.themeDialog.mouseReleased();
@@ -2461,6 +2543,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        UiFrameCache.markDirty();
         double mx = x;
         double my = y;
         if (this.loadOpen) {
@@ -2503,6 +2586,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        UiFrameCache.markDirty();
         int key = event.key();
         if (this.shortcutsOpen && this.rebindingAction != null) {
             if (key != 256) {
@@ -2682,12 +2766,14 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
+        UiFrameCache.markDirty();
         this.viewport.keyReleased(event);
         return super.keyReleased(event);
     }
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        UiFrameCache.markDirty();
         if (this.themeDialog.charTyped(event)) {
             return true;
         }
@@ -3363,8 +3449,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     case "JX" -> shot.spreadX = clamp(shot.spreadX + direction, 0, 64);
                     case "JY" -> shot.spreadY = clamp(shot.spreadY + direction, 0, 64);
                     case "JZ" -> shot.spreadZ = clamp(shot.spreadZ + direction, 0, 64);
-                    case "SCALE" -> shot.scale = clamp(shot.scale + direction * 0.1, 0.3, 3.0);
+                    case "SCALE" -> shot.scale = clamp(shot.scale + direction * 0.1, 0.3, 5.0);
+                    case "POWER" -> shot.effects.burstPower = clamp(shot.effects.burstPower + direction * 0.1, 0.4, 2.5);
+                    case "DRAG" -> shot.effects.drag = clamp(shot.effects.drag + direction * 0.1, 0.4, 2.0);
                     case "GRAV" -> shot.effects.gravity = clamp(shot.effects.gravity + direction * 0.1, 0, 2.5);
+                    case "BRIGHT" -> shot.effects.brightness = clamp(shot.effects.brightness + direction * 0.1, 0.4, 2.0);
+                    case "DENSITY" -> shot.effects.density = clamp(shot.effects.density + direction * 0.1, 0.3, 2.0);
                     case "TWINKLE" -> shot.effects.twinkle = clamp(shot.effects.twinkle + direction * 0.1, 0, 2.5);
                     case "TRAIL" -> shot.effects.trail = clamp(shot.effects.trail + direction * 0.1, 0, 2.0);
                     case "DEBRIS" -> shot.effects.debris = clamp(shot.effects.debris + direction * 0.1, 0, 2.5);
@@ -3409,7 +3499,11 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 case "JY" -> Ui.fmt(shot.spreadY, 1);
                 case "JZ" -> Ui.fmt(shot.spreadZ, 1);
                 case "SCALE" -> Ui.fmt(shot.scale, 2);
+                case "POWER" -> Ui.fmt(shot.effects.burstPower, 2);
+                case "DRAG" -> Ui.fmt(shot.effects.drag, 2);
                 case "GRAV" -> Ui.fmt(shot.effects.gravity, 2);
+                case "BRIGHT" -> Ui.fmt(shot.effects.brightness, 2);
+                case "DENSITY" -> Ui.fmt(shot.effects.density, 2);
                 case "TWINKLE" -> Ui.fmt(shot.effects.twinkle, 2);
                 case "TRAIL" -> Ui.fmt(shot.effects.trail, 2);
                 case "DEBRIS" -> Ui.fmt(shot.effects.debris, 2);
@@ -3542,12 +3636,32 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             }
             case "SCALE" -> {
                 if (shot != null) {
-                    shot.scale = clamp(value, 0.3, 3.0);
+                    shot.scale = clamp(value, 0.3, 5.0);
+                }
+            }
+            case "POWER" -> {
+                if (shot != null) {
+                    shot.effects.burstPower = clamp(value, 0.4, 2.5);
+                }
+            }
+            case "DRAG" -> {
+                if (shot != null) {
+                    shot.effects.drag = clamp(value, 0.4, 2.0);
                 }
             }
             case "GRAV" -> {
                 if (shot != null) {
                     shot.effects.gravity = clamp(value, 0, 2.5);
+                }
+            }
+            case "BRIGHT" -> {
+                if (shot != null) {
+                    shot.effects.brightness = clamp(value, 0.4, 2.0);
+                }
+            }
+            case "DENSITY" -> {
+                if (shot != null) {
+                    shot.effects.density = clamp(value, 0.3, 2.0);
                 }
             }
             case "TWINKLE" -> {
@@ -3586,6 +3700,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void status(String message) {
+        UiFrameCache.markDirty();
         this.status = message;
         this.statusTicks = 100;
     }
@@ -3618,6 +3733,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     public boolean devClick(String id) {
+        UiFrameCache.markDirty();
         for (int i = this.hots.size() - 1; i >= 0; i--) {
             if (this.hots.get(i).id.equals(id)) {
                 action(id);
@@ -3628,6 +3744,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     public boolean devClickPrefix(String prefix) {
+        UiFrameCache.markDirty();
         for (int i = this.hots.size() - 1; i >= 0; i--) {
             if (this.hots.get(i).id.startsWith(prefix)) {
                 action(this.hots.get(i).id);
@@ -3650,6 +3767,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: jump to the festival category with the first festival selected. */
     public boolean devOpenFestival() {
+        UiFrameCache.markDirty();
         this.categoryIndex = FireworkRegistry.categories().length;
         this.festivalIndex = 1;
         this.presetScrollState.reset();
@@ -3663,6 +3781,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: scroll the shot editor. */
     public void devScrollEditor(int delta) {
+        UiFrameCache.markDirty();
         int next = clamp(this.editorScroll + delta, 0, this.editorMaxScroll);
         this.editorScrollState.jumpTo(next);
         this.editorScroll = next;
@@ -3670,6 +3789,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: verifies timeline zoom/pan thumb sync and vertical-only wheel scroll. */
     public boolean devTimelineTest() {
+        UiFrameCache.markDirty();
         if (this.timelineW <= 0) {
             return false;
         }
@@ -3702,6 +3822,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: add a preset by id (bypasses the category scroll). */
     public boolean devAddPreset(String presetId) {
+        UiFrameCache.markDirty();
         FireworkPreset preset = FireworkRegistry.byId(presetId);
         if (preset == null) {
             return false;
@@ -3722,6 +3843,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     /** Development helper: move a clip by ticks through the drag path. */
     public void devDragClip(int index, int ticks) {
+        UiFrameCache.markDirty();
         if (index < 0 || index >= this.show.shots.size()) {
             return;
         }
@@ -3745,11 +3867,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     public boolean devSelectPoint(boolean launch) {
+        UiFrameCache.markDirty();
         this.selectedPoint = launch ? PointTarget.LAUNCH : PointTarget.BURST;
         return true;
     }
 
     public boolean devViewportGizmoDrag(double dx, double dy, double dz, boolean altSolo, boolean ctrlSnap) {
+        UiFrameCache.markDirty();
         if (selectedShot() == null) {
             return false;
         }
@@ -3824,20 +3948,19 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         double[] base = ShowRunner.resolveOrigin(client, this.show);
         GizmoRenderer.drawMarker(camera, new Vec3(base[0], base[1], base[2]), 0.20, 0xFF7E9EC2, 0x387E9EC2, "原点", true);
 
-        for (int i = 0; i < this.show.shots.size(); i++) {
+        int first = this.showAllTrajectories ? 0 : Math.max(0, this.selectedShot);
+        int limit = this.showAllTrajectories ? this.show.shots.size() : Math.min(first + 1, this.show.shots.size());
+        for (int i = first; i < limit; i++) {
             Shot shot = this.show.shots.get(i);
-            if (!shot.enabled) {
-                continue;
-            }
+            if (!shot.enabled) continue;
             boolean sel = i == this.selectedShot;
-            if (!sel && !this.showAllTrajectories) {
-                continue;
-            }
             double[] burst = ShowRunner.shotBurstPosition(base, shot);
             double[] launch = ShowRunner.shotLaunchPosition(client, base, shot);
 
             int lineArgb = sel ? 0xBBC8A86C : 0x48889CB4;
-            GizmoRenderer.drawParabola(launch, burst, lineArgb, sel ? 1.5f : 1.0f, true);
+            int slot = i - first;
+            while (trajectories.size() <= slot) trajectories.add(new GizmoRenderer.Trajectory());
+            trajectories.get(slot).draw(launch, burst, lineArgb, sel ? 1.5f : 1.0f);
 
             double bSize = sel ? 0.26 : 0.16;
             int bStroke = sel ? 0xFFD49764 : 0x668C9EB2;

@@ -2,13 +2,17 @@
 // Copyright (c) 2026 ParticlePanel Contributors
 package com.particlepanel.panel;
 
+import com.noone.particleex.util.IParticle;
 import com.noone.particleex.util.ParticleUtil;
+import com.particlepanel.render.ParticleExtractFast;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -31,6 +35,26 @@ public final class Runner {
     private static final List<Particle> TRACKED = new ArrayList<>();
     private static final List<Run> RUNS = new ArrayList<>();
     private static final Random RANDOM = new Random();
+    private static final Int2ObjectOpenHashMap<DustParticleOptions> DUST_POOL = new Int2ObjectOpenHashMap<>(256);
+
+    private static final int FIREWORK_DUST_CACHE_SIZE = 2048;
+    private static final long[] FIREWORK_DUST_KEYS = new long[FIREWORK_DUST_CACHE_SIZE];
+    private static final DustParticleOptions[] FIREWORK_DUST = new DustParticleOptions[FIREWORK_DUST_CACHE_SIZE];
+
+    static DustParticleOptions fireworkDust(int rgb, double size) {
+        float scale = (float) Math.max(0.1, size);
+        int bits = Float.floatToRawIntBits(scale);
+        long key = ((long) (rgb & 0xFFFFFF) << 32) | Integer.toUnsignedLong(bits);
+        int hash = (bits ^ Integer.rotateLeft(rgb, 15)) * 0x9E3779B9;
+        int slot = (hash ^ (hash >>> 16)) & (FIREWORK_DUST_CACHE_SIZE - 1);
+        DustParticleOptions dust = FIREWORK_DUST[slot];
+        if (dust == null || FIREWORK_DUST_KEYS[slot] != key) {
+            dust = new DustParticleOptions(rgb & 0xFFFFFF, scale);
+            FIREWORK_DUST[slot] = dust;
+            FIREWORK_DUST_KEYS[slot] = key;
+        }
+        return dust;
+    }
 
     private static Scene loopScene;
     private static boolean loopEnabled;
@@ -115,91 +139,179 @@ public final class Runner {
         lastError = null;
     }
 
+    /** Returns a cached quantized {@link DustParticleOptions} to avoid per-spark allocations. */
+    private static DustParticleOptions cachedDust(float r, float g, float b, float size) {
+        int r5 = Math.max(0, Math.min(31, Math.round(r * 31.0f)));
+        int g5 = Math.max(0, Math.min(31, Math.round(g * 31.0f)));
+        int b5 = Math.max(0, Math.min(31, Math.round(b * 31.0f)));
+        int s5 = Math.max(0, Math.min(31, Math.round((size - 0.3f) * 8.0f)));
+        int key = (((r5 << 10) | (g5 << 5) | b5) << 5) | s5;
+        DustParticleOptions cached = DUST_POOL.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (DUST_POOL.size() >= 2048) {
+            DUST_POOL.clear();
+        }
+        int rgb = (Math.round(r5 * (255.0f / 31.0f)) << 16)
+                | (Math.round(g5 * (255.0f / 31.0f)) << 8)
+                | Math.round(b5 * (255.0f / 31.0f));
+        DustParticleOptions opt = new DustParticleOptions(rgb, 0.3f + s5 / 8f);
+        DUST_POOL.put(key, opt);
+        return opt;
+    }
+
+    /** Spawns one tracked particle directly from the firework physics engine (optionally fullbright). */
+    static boolean spawnTracked(ParticleOptions options, double x, double y, double z,
+            double cx, double cy, double cz, float r, float g, float b, float a,
+            double vx, double vy, double vz, int life, SparkMotion.Kind kind, double gravity, boolean fullbright) {
+        if (options == null || TRACKED.size() >= MAX_TRACKED) {
+            return false;
+        }
+        try {
+            boolean shaders = fullbright && FireworkShaderState.active();
+            boolean starHead = kind == SparkMotion.Kind.HEAD;
+            float brightness = 1.0f;
+            float opacity = shaders ? (starHead ? 0.96f : 0.86f) : 1.0f;
+            Particle particle = ParticleUtil.spawnParticle(
+                    options, x, y, z, cx, cy, cz,
+                    r * brightness, g * brightness, b * brightness, a * opacity, vx, vy, vz,
+                    Math.max(1, life), null, 1.0, null);
+            if (particle != null) {
+                TRACKED.add(particle);
+                if (ParticleExtractFast.ENABLED && kind != null && particle instanceof FireworkParticleAccess access) {
+                    access.particlepanel$configureSparkMotion(
+                            kind, vx, vy, vz, x - cx, y - cy, z - cz, gravity, a, Math.max(1, life), opacity);
+                    access.particlepanel$setFullbright(fullbright);
+                } else {
+                    if (particle instanceof IParticle ip && kind != null) {
+                        ip.setExe(new SparkMotion(kind, vx, vy, vz, gravity, a, life, opacity));
+                        ip.setStep(1.0);
+                        ip.setCustomMove(true);
+                    }
+                    if (particle instanceof FireworkParticleAccess access) {
+                        access.particlepanel$enableAirCollisionFastPath();
+                        access.particlepanel$setFullbright(fullbright);
+                    }
+                }
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+            // Do not abort simulation on transient particle errors.
+        }
+        return false;
+    }
+
     /**
-     * Spawns one small rocket-trail puff directly, without creating a scene run.
-     * Used by the ascending rockets so a 26 tick ascent cannot exhaust the run limit.
+     * Spawns a zero-codegen ballistic dust particle driven purely by primitive Mixin fields
+     * (no ParticleEx runtime compilation, no reflection, and no block voxel collision checks).
      */
-    public static void spawnTrailPuff(Minecraft client, double x, double y, double z, boolean head) {
-        if (client == null || client.level == null) {
-            return;
+    public static boolean spawnBallisticDust(double x, double y, double z,
+            float r, float g, float b, float a,
+            double vx, double vy, double vz, int life,
+            float sizeStart, float sizeEnd,
+            float drag, float gravity, float windX, float windZ,
+            float rCool, float gCool, float bCool,
+            float rFloor, float gFloor, float bFloor,
+            boolean fullbright) {
+        if (TRACKED.size() >= MAX_TRACKED) {
+            return false;
         }
-        int budget = MAX_TRACKED - TRACKED.size();
-        if (budget <= 0) {
-            return;
-        }
-        int flames = head ? 3 : 6;
-        for (int i = 0; i < flames && budget > 0; i++) {
-            double ox = (RANDOM.nextDouble() - 0.5) * 0.22;
-            double oy = (RANDOM.nextDouble() - 0.5) * 0.22;
-            double oz = (RANDOM.nextDouble() - 0.5) * 0.22;
-            int rgb = 0xFFB347;
-            try {
-                Particle particle = ParticleUtil.spawnParticle(
-                        ParticleCatalog.FLAME.create(rgb, head ? 0.55 : 0.32),
-                        x + ox, y + oy, z + oz, x, y, z,
-                        1.0f, 0.70f, 0.22f, 1.0f,
-                        0.0, 0.0, 0.0,
-                        14,
-                        "vx=x*0.06;vy=-0.030;vz=z*0.06;alpha=max(0,1-t*0.055)",
-                        1.0, null);
-                if (particle != null) {
-                    TRACKED.add(particle);
-                    budget--;
-                }
-            } catch (RuntimeException ignored) {
-                // Trail particles are cosmetic; never fail the rocket.
+        try {
+            int safeLife = Math.max(1, life);
+            Particle particle = ParticleUtil.spawnParticle(
+                    cachedDust(r, g, b, sizeStart), x, y, z, x, y, z,
+                    r, g, b, a, vx, vy, vz,
+                    safeLife, null, 1.0, null);
+            if (particle == null) {
+                return false;
             }
-        }
-        if (budget > 0 && head) {
-            try {
-                Particle smoke = ParticleUtil.spawnParticle(
-                        ParticleCatalog.WHITE_SMOKE.create(0xAAAAAA, 0.75),
-                        x, y, z, x, y, z,
-                        0.65f, 0.65f, 0.65f, 0.7f,
-                        0.0, 0.0, 0.0,
-                        20,
-                        "vx=x*0.02;vy=0.01;vz=z*0.02;alpha=max(0,1-t*0.04)",
-                        1.0, null);
-                if (smoke != null) {
-                    TRACKED.add(smoke);
-                }
-            } catch (RuntimeException ignored) {
-                // Cosmetic only.
+            TRACKED.add(particle);
+            if (particle instanceof FireworkParticleAccess access) {
+                access.particlepanel$setFullbright(fullbright);
+                access.particlepanel$configureBallisticMotion(drag, gravity, windX, windZ);
+            } else if (fullbright) {
+                FireworkGlowTracker.markFullbright(particle);
             }
+            if (particle instanceof FireworkQuadAccess quad) {
+                quad.particlepanel$configureBallisticVisual(
+                        rCool, gCool, bCool, rFloor, gFloor, bFloor,
+                        a / (float) safeLife, sizeStart, sizeEnd);
+            }
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 
-    /** Bright coloured head spark that links the launch line to the bursting pattern. */
-    public static void spawnTrailHead(Minecraft client, double x, double y, double z, int color) {
-        if (client == null || client.level == null) {
-            return;
+    /** Spawns a zero-codegen ballistic special particle (e.g. {@code FIREWORK}, {@code GLOW}, {@code WHITE_SMOKE}). */
+    public static boolean spawnBallisticOption(ParticleOptions options, double x, double y, double z,
+            float r, float g, float b, float a,
+            double vx, double vy, double vz, int life,
+            float drag, float gravity, float windX, float windZ,
+            boolean fadeAlpha, boolean fullbright) {
+        if (options == null || TRACKED.size() >= MAX_TRACKED) {
+            return false;
         }
-        int budget = MAX_TRACKED - TRACKED.size();
-        if (budget <= 0) {
-            return;
-        }
-        int bright = ColorUtil.vivid(color, 0.35);
-        for (int i = 0; i < 3 && budget > 0; i++) {
-            try {
-                Particle particle = ParticleUtil.spawnParticle(
-                        ParticleCatalog.DUST.create(bright, 1.4),
-                        x, y, z, x, y, z,
-                        1.0f, 1.0f, 1.0f, 1.0f,
-                        0.0, 0.0, 0.0, 9,
-                        "vx=x*0.02;vy=0.05;vz=z*0.02;alpha=max(0,1-t*0.11)",
-                        1.0, null);
-                if (particle != null) {
-                    TRACKED.add(particle);
-                    budget--;
-                }
-            } catch (RuntimeException ignored) {
-                // Cosmetic only.
+        try {
+            int safeLife = Math.max(1, life);
+            Particle particle = ParticleUtil.spawnParticle(
+                    options, x, y, z, x, y, z,
+                    r, g, b, a, vx, vy, vz,
+                    safeLife, null, 1.0, null);
+            if (particle == null) {
+                return false;
             }
+            TRACKED.add(particle);
+            if (particle instanceof FireworkParticleAccess access) {
+                access.particlepanel$setFullbright(fullbright);
+                access.particlepanel$configureBallisticMotion(drag, gravity, windX, windZ);
+            } else if (fullbright) {
+                FireworkGlowTracker.markFullbright(particle);
+            }
+            if (fadeAlpha && particle instanceof FireworkQuadAccess quad) {
+                quad.particlepanel$configureBallisticVisual(1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, a / (float) safeLife, -1.0f, -1.0f);
+            }
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    /** Spawns one persistent fullbright star or rocket head updated in-place each tick without re-spawning. */
+    public static Particle spawnPersistentHead(double x, double y, double z,
+            float r, float g, float b, float a, float size, int life) {
+        if (TRACKED.size() >= MAX_TRACKED) {
+            return null;
+        }
+        try {
+            Particle particle = ParticleUtil.spawnParticle(
+                    cachedDust(r, g, b, size), x, y, z, x, y, z,
+                    r, g, b, a, 0.0, 0.0, 0.0,
+                    Math.max(4, life), null, 1.0, null);
+            if (particle == null) {
+                return null;
+            }
+            TRACKED.add(particle);
+            if (particle instanceof FireworkParticleAccess access) {
+                access.particlepanel$setFullbright(true);
+                access.particlepanel$configureHeadMotion();
+            } else {
+                FireworkGlowTracker.markFullbright(particle);
+            }
+            if (particle instanceof FireworkQuadAccess quad) {
+                quad.particlepanel$setVisuals(r, g, b, a, size);
+            }
+            return particle;
+        } catch (RuntimeException ignored) {
+            return null;
         }
     }
 
     /** Removes every particle spawned by this mod. */
     public static void clearAll() {
+        FireworkPhysicsEngine.clear();
+        FireworkGlowTracker.clear();
         for (Particle particle : TRACKED) {
             try {
                 particle.remove();
@@ -219,6 +331,7 @@ public final class Runner {
             return;
         }
         try {
+            FireworkShaderState.refresh();
             tickInternal(client);
         } catch (RuntimeException | LinkageError e) {
             // Never let a particle problem crash the game loop; report once and reset.
@@ -265,16 +378,26 @@ public final class Runner {
     }
 
     private static void purgeDead() {
-        if (TRACKED.isEmpty()) {
+        int n = TRACKED.size();
+        if (n == 0) {
             return;
         }
-        TRACKED.removeIf(particle -> {
+        for (int i = n - 1; i >= 0; i--) {
+            Particle particle = TRACKED.get(i);
+            boolean alive;
             try {
-                return !particle.isAlive();
+                alive = particle != null && particle.isAlive();
             } catch (RuntimeException e) {
-                return true;
+                alive = false;
             }
-        });
+            if (!alive) {
+                int last = TRACKED.size() - 1;
+                if (i != last) {
+                    TRACKED.set(i, TRACKED.get(last));
+                }
+                TRACKED.remove(last);
+            }
+        }
     }
 
     public static double[] resolveOrigin(Minecraft client, Scene scene) {
