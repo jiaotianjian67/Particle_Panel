@@ -50,7 +50,7 @@
 
 ### 📦 最新リリース
 
-- **GitHub Releases**：👉 **[ParticlePanel Releases（最新正式版 v1.7.2+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
+- **GitHub Releases**：👉 **[ParticlePanel Releases（最新正式版 v1.8.0+26.1.2）](https://github.com/jiaotianjian67/particlepanel/releases/latest)**
 - 配布ファイル：
   - `particlepanel-<version>+26.1.2.jar` — MOD本体（クライアント・サーバー両用）
   - `SHA256SUMS.txt` — ハッシュ検証ファイル
@@ -69,7 +69,7 @@
 1. 以下の3つの `.jar` を `mods/` フォルダに配置します：
    - `AnotherColorBlock-26.1.2.jar`
    - `fabric-api-0.153.0+26.1.2.jar`
-   - `particlepanel-1.7.2+26.1.2.jar`（[Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest) から取得）
+   - `particlepanel-1.8.0+26.1.2.jar`（[Releases](https://github.com/jiaotianjian67/particlepanel/releases/latest) から取得）
 2. **シングルプレイ**：Minecraft `26.1.2` Fabric クライアントをそのまま起動します。
 3. **マルチプレイでのショー再現**（`environment: "*"`）：
    - 自分だけのプレビュー用途であればクライアント側のみの導入で動作します。
@@ -218,9 +218,7 @@
 
 ## 📋 更新履歴（Changelog）
 
-### 開発プレビュー版 1.8.0-beta.3
-
-マウス移動時のパネルのちらつきを修正し、再生中の粒子数表示を追加しました。球形花火の大きさと広がる速度、シェーダー使用時の明るさも調整しています。レポートには45発の負荷テスト結果を掲載しています。 [最適化とテストのレポート](docs/OPTIMIZATION_v1.8.0-beta.3.md)
+- **v1.8.0**：**リアル花火物理エンジン刷新 & 全領域ディープ最適化正式版**——[DynFirework](https://github.com/TianKong-y/DynFirework) 着想の二次空気抵抗・黒体冷却・多段破裂/クロセット/クラックル/ストロボ物理および同期 3D ギャラリープレビューを再構築し、夜間フルブライトと Iris シェーダー下でも白飛びしない高彩度発色へ調整。オフスクリーン UI キャッシュ（静止時 >1,400 FPS）、UI バッチ描画、`ParticleVertexBatch` 一括頂点書き込み、永続星頭＆三次元弧長距離 LOD 軌跡、連続打ち上げトレイル、`O(N)` 粒子回収・単一パス弾道ステップ・ゼロアロケーション抽出を導入し、1080p 45発負荷テストでシェーダーなし **214.3 FPS** / Iris 有効時 **135.2 FPS** を達成（詳細は[最適化レポート](docs/OPTIMIZATION_v1.8.0-beta.5.md)を参照）。
 
 - **v1.7.2**：**ドック配置・タイムライン・モーション体験刷新正式版**——ドラッグ移動・8方向リサイズ可能なドックレイアウト＆重複なしスナッププレビュー、最大5件のレイアウトプリセット保存に対応；同心角丸・マイクロインタラクション・SDF アンチエイリアス展開矢印・多段階折りたたみパラメータ欄、対数カメラスピードスライダー＋数値入力、テーマ統一ツールチップ＆動的キーバインド表示、滑らかな減衰ホイールスクロール、縦横デュアルスクロール＆ズーム同期対応の花火タイムライン、および横方向ストレッチ・自動列数リフロー＋臨界減衰 S 字アニメーションを備えた 3D ギャラリーを実装。
 - **v1.7.1**：**ビジュアル最適化＆UI・モーション刷新正式版**——Axiom 風 3D ビューポート作業空間、Voxy 対応ゼロジャンプ自由カメラ、マット 3D ギズモ＆発射/爆発点放物線編集、5種カスタムテーマ（`Axiom` 既定 / `VS` / `VS Code` / `Google` / `Winタイル`）＆ 2D HSV ピッカー、4× SDF 同心角丸、ゼロフリッカー高精細システムフォント（36書体ドロワー＋光学中央補正）、パーティクル／花火 3D 対話ギャラリー、手持ち/HUD 完全非表示、多階層 `P` クローズを実装。
