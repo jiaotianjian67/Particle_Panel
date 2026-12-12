@@ -100,6 +100,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private int playbackInfoWidth;
     private int playbackInfoRight;
     private int playbackInfoAge = -1;
+    private long playbackParticleSampleNs;
+    private String playbackParticleText = "粒子 0";
+    private int playbackParticleWidth;
+    private int fittedPlaybackWidth;
     private int playbackInfoDuration = -1;
     private int fittedInfoWidth = -1;
     private String fittedPlaybackInfo = "";
@@ -1343,9 +1347,20 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.fittedInfoWidth = this.playbackInfoWidth;
             String info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
             this.fittedPlaybackInfo = Ui.fit(this.font, info, this.playbackInfoWidth);
+            this.fittedPlaybackWidth = Ui.textWidth(this.font, this.fittedPlaybackInfo);
         }
-        Ui.text(graphics, this.font, this.fittedPlaybackInfo,
-                this.playbackInfoRight - Ui.textWidth(this.font, this.fittedPlaybackInfo), 4, Ui.theme().ok());
+        int timeX = this.playbackInfoRight - this.fittedPlaybackWidth;
+        long now = System.nanoTime();
+        if (now - this.playbackParticleSampleNs >= 100_000_000L) {
+            this.playbackParticleSampleNs = now;
+            this.playbackParticleText = "粒子 " + Runner.trackedCount();
+            this.playbackParticleWidth = Ui.textWidth(this.font, this.playbackParticleText);
+        }
+        if (this.playbackParticleWidth + this.fittedPlaybackWidth + 8 <= this.playbackInfoWidth) {
+            Ui.text(graphics, this.font, this.playbackParticleText,
+                    timeX - this.playbackParticleWidth - 8, 4, Ui.theme().textDim());
+        }
+        Ui.text(graphics, this.font, this.fittedPlaybackInfo, timeX, 4, Ui.theme().ok());
     }
 
     private void drawPlayhead(GuiGraphicsExtractor graphics, int tick) {

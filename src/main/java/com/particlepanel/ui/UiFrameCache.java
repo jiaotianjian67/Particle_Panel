@@ -128,8 +128,14 @@ public final class UiFrameCache {
     }
 
     private static void submit(GuiGraphicsExtractor main) {
+        // GUI layout uses ceil(framebuffer / scale). GuiRenderer's projection uses the
+        // fractional quotient. Match that projection so cached texels land on the exact
+        // same pixels as the direct draw when the window has an odd pixel dimension.
+        float scaleX = (float) (target.width / (scale * width));
+        float scaleY = (float) (target.height / (scale * height));
+        Matrix3x2f pose = new Matrix3x2f(main.pose()).scale(scaleX, scaleY);
         ((GuiGraphicsAccess) main).particlepanel$submitElement(new BlitRenderState(
-                RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA, texture, new Matrix3x2f(main.pose()),
+                RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA, texture, pose,
                 0, 0, width, height, 0, 1, 1, 0, 0xFFFFFFFF, null));
         if (cursor != null) main.requestCursor(cursor);
     }

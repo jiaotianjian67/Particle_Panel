@@ -5,11 +5,13 @@ package com.particlepanel.mixin;
 import com.noone.particleex.util.IParticle;
 import com.particlepanel.panel.FireworkGlowTracker;
 import com.particlepanel.panel.FireworkParticleAccess;
+import com.particlepanel.panel.FireworkShaderState;
 import com.particlepanel.panel.FireworkQuadAccess;
 import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.util.Mth;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -34,6 +36,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(Particle.class)
 public abstract class ParticleLightMixin implements FireworkParticleAccess {
     private static final int FULL_BRIGHT = 0x00F000F0;
+    // Packed sky=9, block=11. Keep color visible at night without feeding the
+    // shader pack the saturated fullbright lightmap coordinates.
+    private static final int SHADER_FIREWORK_LIGHT = 0x009000B0;
 
     @Shadow
     protected double xo;
@@ -127,12 +132,20 @@ public abstract class ParticleLightMixin implements FireworkParticleAccess {
         int bottom = level.getMinSectionY();
         int top = level.getMaxSectionY();
         if (y0 < bottom || y1 > top) return false;
+        var chunks = level.getChunkSource();
+        var emptySections = chunks.getLoadedEmptySections();
         for (int z = z0; z <= z1; z++) {
             for (int x = x0; x <= x1; x++) {
-                LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                if (chunk == null) return false;
-                var sections = chunk.getSections();
+                LevelChunk chunk = null;
                 for (int y = y0; y <= y1; y++) {
+                    if (emptySections.contains(SectionPos.asLong(x, y, z))) continue;
+                    // A missing entry says nothing about the chunk. Keep the original
+                    // checks for modded chunk sources and near the render-distance edge.
+                    if (chunk == null) {
+                        chunk = chunks.getChunk(x, z, ChunkStatus.FULL, false);
+                        if (chunk == null) return false;
+                    }
+                    var sections = chunk.getSections();
                     int idx = y - bottom;
                     if (idx >= sections.length || !sections[idx].hasOnlyAir()) return false;
                 }
@@ -216,7 +229,7 @@ public abstract class ParticleLightMixin implements FireworkParticleAccess {
     @Inject(method = "getLightCoords", at = @At("HEAD"), cancellable = true)
     private void particlepanel$fullbrightLightCoords(float partialTick, CallbackInfoReturnable<Integer> cir) {
         if (this.particlepanel$fullbright) {
-            cir.setReturnValue(FULL_BRIGHT);
+            cir.setReturnValue(FireworkShaderState.active() ? SHADER_FIREWORK_LIGHT : FULL_BRIGHT);
         }
     }
 
