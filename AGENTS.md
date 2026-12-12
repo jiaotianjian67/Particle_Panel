@@ -32,9 +32,10 @@
    - 将特性/修复分支推送到 GitHub，提交 **Pull Request 合回目标分支**（如 `beta/1.7`，正文写明 `Closes #<issue>` 以在合并时自动关闭对应 Issue），合并后按照版本树打 annotated tag 并推送；
    - 创建对应的 GitHub Release / Pre-release（附带 `.jar` 与 `SHA256SUMS.txt`），**每次推送新版本**（含 Beta / Pre-release / 正式版）都必须配上清晰完整的**更新/修复说明**（Release Notes，涵盖新增功能、Bug 修复与视觉/性能改动）；
    - **每次发布新正式版本**（包括直接从 `beta/1.7` 晋升发布的正式版，即使暂不将代码合入 `main`）都必须通过纯文档 PR 同步更新 `README.md` 及全部多语言 README（`README.en.md`、`README.ja.md`、`README.zh-TW.md`）至最新正式版本（并同步到开发分支，避免冲突；仅 Beta / Pre-release 不覆盖主页稳定版说明）；
-   - 开发测试期间持续维护长期 **`beta/1.7 -> main` Draft PR** 汇总整个 `1.7.x` 视觉/UI 重制；待确认稳定归档时，将该 Draft PR 转为正式 PR 合入 `main`。
+   - 系列归档 PR 仅在明确安排归档时创建。每个版本的独立 PR 按上述流程维护。
 - **语言与格式规范**：
-  - 所有 GitHub **Issue 与 Pull Request 标题**统一使用**中文**撰写（代码标识符、分支名、命令与版本号等专有名词可保留英文）；
+  - 每个正式版或 Beta 版本各开独立的版本 PR，正文只记录本版本的变更与验证，并用 `Closes #<issue>` 关联对应 Issue。前置版本尚未合入时，后续 PR 可先以该版本分支为基线，待前置 PR 合入后再切回目标开发分支。
+  - GitHub **版本 Issue 与 Pull Request 标题**统一写为 **`[v<版本号>] 中文标题`**，例如 `[v1.8.0-beta.2] 优化烟花秀性能与升空尾迹`。代码标识符、分支名与命令可保留英文。
   - **GitHub Release Notes** 必须采用**上下分块的全中英双语**格式（上半部分完整纯中文 + `---` 分隔线 + 下半部分完整纯英文）；
   - **Issue 正文与评论、Pull Request 正文**采用**「纯中文 + `<details><summary>🌐 English</summary>...</details>` 折叠英文」**双语格式；Milestone 描述为纯文本字段，保持简洁 `中文 / English`。
 
