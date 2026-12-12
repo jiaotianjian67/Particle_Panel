@@ -42,6 +42,7 @@ public final class PresetPreviewAtlas {
     private static boolean dirty;
     private static int nextSlot;
     private static int frameBudget = 4;
+    private static boolean pendingWorkThisFrame;
 
     private static final LinkedHashMap<String, Integer> LRU = new LinkedHashMap<>(64, 0.75f, true);
     private static final float[] BUF_R = new float[TILE_W * TILE_H];
@@ -53,10 +54,18 @@ public final class PresetPreviewAtlas {
 
     public static void beginFrame() {
         frameBudget = 4;
+        pendingWorkThisFrame = false;
+    }
+
+    static void flush() {
         if (dirty && texture != null) {
             texture.upload();
             dirty = false;
         }
+    }
+
+    public static boolean hadPendingWork() {
+        return pendingWorkThisFrame || dirty;
     }
 
     public static void drawFirework(GuiGraphicsExtractor g, FireworkPreset preset, int x, int y, int w, int h) {
@@ -67,6 +76,7 @@ public final class PresetPreviewAtlas {
         String key = "fw:" + preset.id;
         Integer slot = LRU.get(key);
         if (slot == null) {
+            pendingWorkThisFrame = true;
             if (!ensureTexture() || frameBudget <= 0) {
                 g.fill(x, y, x + w, y + h, 0xFF070B16);
                 return;
@@ -86,6 +96,7 @@ public final class PresetPreviewAtlas {
         String key = "pt:" + kind.id;
         Integer slot = LRU.get(key);
         if (slot == null) {
+            pendingWorkThisFrame = true;
             if (!ensureTexture() || frameBudget <= 0) {
                 g.fill(x, y, x + w, y + h, 0xFF070B16);
                 return;
@@ -98,10 +109,6 @@ public final class PresetPreviewAtlas {
     }
 
     private static void blitTile(GuiGraphicsExtractor g, int slot, int x, int y, int w, int h) {
-        if (dirty && texture != null) {
-            texture.upload();
-            dirty = false;
-        }
         int col = slot % COLS;
         int row = slot / COLS;
         g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, x, y,

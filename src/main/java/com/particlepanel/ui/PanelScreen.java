@@ -164,6 +164,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     protected void init() {
+        UiFrameCache.markDirty();
         super.init();
         Minecraft client = Minecraft.getInstance();
         double[] base = Runner.resolveOrigin(client, this.scene);
@@ -176,6 +177,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public void removed() {
+        UiFrameCache.releaseResources();
         EditorCamera.deactivate();
         super.removed();
     }
@@ -230,7 +232,16 @@ public class PanelScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor main, int mouseX, int mouseY, float partialTick) {
+        if (this.statusTicks > 0) this.statusTicks--;
+        GuiGraphicsExtractor graphics = UiFrameCache.begin(main, this, this.viewport, mouseX, mouseY,
+                this.statusTicks > 0, this.presetScrollState.isMoving()
+                || this.layerScrollState.isMoving()
+                || this.paramScrollState.isMoving(), false);
+        if (graphics == null) {
+            this.viewport.updateFrame(Minecraft.getInstance(), mouseX, mouseY, this.width, this.height);
+            return;
+        }
         try {
             UiAnimator.beginFrame();
             PresetPreviewAtlas.beginFrame();
@@ -238,9 +249,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
             this.hots.clear();
             this.mouseX = mouseX;
             this.mouseY = mouseY;
-            if (this.statusTicks > 0) {
-                this.statusTicks--;
-            }
+
             if (this.selected >= this.scene.layers.size()) {
                 this.selected = this.scene.layers.size() - 1;
             }
@@ -279,6 +288,9 @@ public class PanelScreen extends Screen implements ViewportScreen {
             }
             this.hots.clear();
             graphics.text(this.font, "粒子面板绘制出错，请查看日志", 8, 8, 0xFFFF6666);
+            UiFrameCache.markDirty();
+        } finally {
+            UiFrameCache.finish(main, graphics);
         }
     }
 
@@ -1207,6 +1219,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        UiFrameCache.markDirty();
         double mx = event.x();
         double my = event.y();
         if (event.button() == 0) {
@@ -1364,6 +1377,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        UiFrameCache.markDirty();
         if (this.themeDialog.mouseDragged(event.x(), event.y())) {
             return true;
         }
@@ -1389,6 +1403,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        UiFrameCache.markDirty();
         this.themeDialog.mouseReleased();
         this.scrollDrag = 0;
         this.galleryWindow.mouseReleased();
@@ -1402,6 +1417,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        UiFrameCache.markDirty();
         if (this.loadOpen) {
             this.loadScrollState.wheel(scrollY, 30.0);
             return true;
@@ -1437,6 +1453,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        UiFrameCache.markDirty();
         int key = event.key();
         if (this.editKey != null) {
             switch (key) {
@@ -1545,12 +1562,14 @@ public class PanelScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
+        UiFrameCache.markDirty();
         this.viewport.keyReleased(event);
         return super.keyReleased(event);
     }
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        UiFrameCache.markDirty();
         if (this.themeDialog.charTyped(event)) {
             return true;
         }
@@ -2109,6 +2128,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     private void status(String message) {
+        UiFrameCache.markDirty();
         this.status = message;
         this.statusTicks = 90;
     }
@@ -2145,6 +2165,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     // ------------------------------------------------------------------
 
     public boolean devClick(String id) {
+        UiFrameCache.markDirty();
         for (int i = this.hots.size() - 1; i >= 0; i--) {
             if (this.hots.get(i).id.equals(id)) {
                 action(id);
@@ -2155,6 +2176,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     public boolean devClickPrefix(String prefix) {
+        UiFrameCache.markDirty();
         for (int i = this.hots.size() - 1; i >= 0; i--) {
             if (this.hots.get(i).id.startsWith(prefix)) {
                 action(this.hots.get(i).id);
@@ -2165,12 +2187,14 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     public void devScrollParam(int delta) {
+        UiFrameCache.markDirty();
         int next = clamp(this.paramScroll + delta, 0, this.maxParamScroll);
         this.paramScrollState.jumpTo(next);
         this.paramScroll = next;
     }
 
     public void devType(String field, String text) {
+        UiFrameCache.markDirty();
         startEdit(field);
         this.editBuffer = text;
         this.editCursor = text.length();
@@ -2195,6 +2219,7 @@ public class PanelScreen extends Screen implements ViewportScreen {
     }
 
     public boolean devViewportGizmoDrag(double dx, double dy, double dz, boolean altOrigin, boolean ctrlSnap) {
+        UiFrameCache.markDirty();
         LayerViewportAdapter adapter = new LayerViewportAdapter();
         if (adapter.gizmoAnchor() == null) {
             return false;

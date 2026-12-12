@@ -56,6 +56,7 @@ public final class DevAutoTest {
     }
 
     public static void tick(Minecraft client) {
+        if (done && Boolean.getBoolean("particlepanel.autoclose")) client.stop();
         if (MODE == null || done || client.player == null || client.level == null) {
             return;
         }
@@ -71,7 +72,7 @@ public final class DevAutoTest {
                 var source = server.createCommandSourceStack();
                 var commands = server.getCommands();
                 commands.performPrefixedCommand(source, "gamemode spectator @a");
-                commands.performPrefixedCommand(source, "tp @a ~ ~12 ~ 0 -28");
+                commands.performPrefixedCommand(source, (MODE.startsWith("perf") || MODE.equals("stress")) ? "tp @a 64 110 24 0 -28" : "tp @a ~ ~12 ~ 0 -28");
                 commands.performPrefixedCommand(source, "difficulty peaceful");
                 commands.performPrefixedCommand(source, "time set noon");
                 commands.performPrefixedCommand(source, "weather clear");
@@ -82,6 +83,14 @@ public final class DevAutoTest {
         if (!validated && ticks == 5) {
             validated = true;
             validate();
+        }
+        if (MODE.equals("stress")) {
+            stressTest(client);
+            return;
+        }
+        if (MODE.startsWith("perf")) {
+            performanceTest(client);
+            return;
         }
         if (MODE.startsWith("presets")) {
             presetTour(client);
@@ -253,6 +262,83 @@ public final class DevAutoTest {
             }
             default -> {
             }
+        }
+    }
+
+    // Identical sampling points across builds. Minecraft reports FPS over the last second.
+    private static long burstStart;
+    private static int peakTracked;
+
+    private static void performanceTest(Minecraft client) {
+        if (ticks == 60) client.setScreen(new PanelScreen());
+        if (ticks == 160) client.setScreen(new FireworkScreen());
+        if (ticks == 260) {
+            if (!MODE.equals("perfeditor")) client.setScreen(null);
+            Vec3 pos;
+            if (MODE.equals("perfeditor")) {
+                var camera = client.gameRenderer.getMainCamera();
+                pos = camera.position().add(Vec3.directionFromRotation(camera.xRot(), camera.yRot()).scale(50));
+            } else {
+                pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(50));
+            }
+            Show show = new Show();
+            show.sounds = false;
+            for (int i = 0; i < 3; i++) {
+                Shot shell = new Shot("peony_red", i * 6);
+                shell.offX = (i - 1) * 10;
+                shell.customLaunch = true;
+                shell.launchX = shell.offX;
+                shell.launchY = -40;
+                show.shots.add(shell);
+            }
+            ShowRunner.playAt(show, client, new double[]{pos.x, pos.y, pos.z});
+        }
+        if (ticks == 130 || ticks == 230 || ticks == 276 || ticks == 315) {
+            shot(client, "perf_" + ticks + ".png");
+        }
+        if (ticks == 285) burstStart = System.nanoTime();
+        if (ticks >= 285) peakTracked = Math.max(peakTracked, Runner.trackedCount());
+        if (ticks >= 90 && ticks % 20 == 10) {
+            log("perf tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
+        }
+        if (ticks == 365) {
+            log("perf 80 ticks ms=" + (System.nanoTime() - burstStart) / 1_000_000 + " peak=" + peakTracked);
+            if (MODE.equals("perfeditor")) client.setScreen(null);
+            done = true;
+        }
+    }
+
+    private static void stressTest(Minecraft client) {
+        if (ticks == 60) {
+            Vec3 pos = client.player.getEyePosition().add(client.player.getLookAngle().scale(60));
+            Show show = new Show();
+            show.sounds = false;
+            String[] presets = {"peony_red", "willow_gold", "crackle_gold", "strobe_white", "triple_burst_red_gold"};
+            for (int i = 0; i < 45; i++) {
+                Shot shell = new Shot(presets[i % presets.length], (i / 5) * 12);
+                shell.offX = (i % 5 - 2) * 14;
+                shell.offY = (i / 5 % 3) * 6;
+                shell.customLaunch = true;
+                shell.launchX = shell.offX;
+                shell.launchY = -40;
+                show.shots.add(shell);
+            }
+            ShowRunner.playAt(show, client, new double[]{pos.x, pos.y, pos.z});
+        }
+        if (ticks < 60) return;
+        peakTracked = Math.max(peakTracked, Runner.trackedCount());
+        if (ticks % 20 == 0) {
+            log("stress tick=" + ticks + " fps=" + client.getFps() + " tracked=" + Runner.trackedCount());
+        }
+        if (ticks == 165) shot(client, "stress_45.png");
+        if (ticks == 300) {
+            ShowRunner.stop();
+            Runner.clearAll();
+            boolean ok = peakTracked > 0 && peakTracked <= Runner.MAX_TRACKED
+                    && Runner.trackedCount() == 0 && com.particlepanel.panel.FireworkGlowTracker.trackedCount() == 0
+                    && com.particlepanel.panel.FireworkPhysicsEngine.activeStarCount() == 0;
+            log("stress " + (ok ? "PASSED" : "FAIL") + " peak=" + peakTracked);
+            done = true;
         }
     }
 

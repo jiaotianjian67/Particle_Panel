@@ -2,7 +2,8 @@
 
 > **项目**：ParticlePanel（Fabric 模组，Minecraft 26.1.2，依赖 AnotherColorBlock / ParticleEx）
 > **当前版本**：`1.6.0+26.1.2`
-> **最后更新**：2026-12-08
+> **最后更新**：2026-12-12
+> **开发版**：`1.8.0-beta.2+26.1.2`（见 [优化报告](docs/OPTIMIZATION_v1.8.0-beta.2.md)）
 > **读者**：接手本项目的另一个 AI 或工程师。读完本文 + `README.md` 即可从零构建、测试、继续开发。
 > **原则**：`src/` 是唯一权威源码；`dist/` 是可直接安装的成品；`dev/patches` 只是历史补丁，不要把它们当作可重复执行的构建步骤。
 
@@ -631,6 +632,7 @@ git push origin main --tags
 ## 16. 术语与外部依赖
 
 - **ParticleEx / AnotherColorBlock**：本模组的前置，提供 `ParticleUtil.spawnParticle`、粒子类型、表达式 DSL（变量 `x y z t cr cg cb alpha vx vy vz dx dy dz ddis cx cy cz`）。
+- **TianKong-y/DynFirework**（`https://github.com/TianKong-y/DynFirework`，GNU GPL-3.0）：`1.8.x` 真实烟花物理动力学（二次空气阻力/终端速度重力垂坠、高光黑体冷却尾迹及 Crossette/Crackle/Strobe 等烟花行为）的设计灵感来源，均以干净的 Java 原生实现重新编写。
 - **表达式**：每条 `Layer.customExpr` 是 ParticleEx 每 tick 更新的公式；不要出现连续两个分号 `;;`（会导致解析失败）。
 - **场景 Scene**：粒子面板的多图层组合；**烟花秀 Show**：时间线 + Shot 列表，两者不同。
 - **burst**：烟花爆炸的主层；**火箭**：`ShowRunner` 的 26 tick 升空尾焰。

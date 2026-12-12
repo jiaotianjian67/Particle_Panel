@@ -274,9 +274,11 @@ src/main/java/com/particlepanel/
 ## 📦 Prerequisite Mod & Credits
 
 - **Required Prerequisite Mod**: [**AnotherColorBlock (`particleex`)**](https://github.com/noone89A/AnotherColorBlock) (by `noone89`, community-maintained edition of the CC0 mod *AnotherColorBlock*, licensed under **GNU GPL-3.0**)  
-  ParticlePanel is not a standalone particle engine — all particle spawning and expression evaluation call `AnotherColorBlock`'s `ParticleUtil` and expression system directly without bundling upstream source code. Download a matching version from [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases).
+  ParticlePanel is not a standalone particle engine — all particle spawning builds directly upon `AnotherColorBlock`'s `ParticleUtil` without bundling upstream source code. Download a matching version from [noone89A/AnotherColorBlock Releases](https://github.com/noone89A/AnotherColorBlock/releases).
+- **Pyrotechnic Physics Reference**: [**TianKong-y/DynFirework**](https://github.com/TianKong-y/DynFirework) (licensed under **GNU GPL-3.0**)
+  The realistic pyrotechnic dynamics in the `1.8.x` series (quadratic aerodynamic drag, terminal-velocity gravity droop, incandescent blackbody ember cooling trails, Crossette splits, Crackle & Strobe behaviors) draw design inspiration from the open-source `DynFirework` project, implemented cleanly in native Java. Many thanks to its author for the inspiring open-source work.
 - **Modding Framework**: [Fabric Loader](https://github.com/FabricMC/fabric-loader) & [Fabric API](https://github.com/FabricMC/fabric)
-- **License**: Released under **[GNU GPL-3.0](LICENSE)**, fully compatible with `AnotherColorBlock`'s GPL-3.0 license. Not affiliated with `noone89`, the original CC0 author, or Mojang Studios.
+- **License**: Released under **[GNU GPL-3.0](LICENSE)**, fully compatible with `AnotherColorBlock` and `DynFirework`'s GPL-3.0 licenses. Not affiliated with `noone89`, the `DynFirework` author, the original CC0 author, or Mojang Studios.
 
 ### 🤝 Contributors
 

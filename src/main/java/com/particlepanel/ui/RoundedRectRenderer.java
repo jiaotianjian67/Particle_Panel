@@ -44,6 +44,14 @@ public final class RoundedRectRenderer {
     private static final Tile[] RING_TILES = new Tile[MAX_RADIUS + 1];
 
     private static LinearDynamicTexture texture;
+    private static final BatchedQuadRenderState.Builder SHAPE = new BatchedQuadRenderState.Builder(8);
+
+    // A white texel in the atlas padding lets straight edges share the circle texture.
+    private static void solid(int x0, int y0, int x1, int y1, int color) {
+        float u = 0.5f / ATLAS_W;
+        float v = 0.5f / ATLAS_H;
+        SHAPE.addQuad(x0, y0, x1, y1, u, v, u, v, color);
+    }
     private static NativeImage atlasImage;
     private static boolean initialized;
     private static boolean registered;
@@ -71,22 +79,24 @@ public final class RoundedRectRenderer {
             g.fill(x, y, x + w, y + h, argb);
             return;
         }
+        SHAPE.reset();
 
         // Non-overlapping solid bands
         if (w > r * 2) {
-            g.fill(x + r, y, x + w - r, y + h, argb);
+            solid(x + r, y, x + w - r, y + h, argb);
         }
         if (h > r * 2) {
-            g.fill(x, y + r, x + r, y + h - r, argb);
-            g.fill(x + w - r, y + r, x + w, y + h - r, argb);
+            solid(x, y + r, x + r, y + h - r, argb);
+            solid(x + w - r, y + r, x + w, y + h - r, argb);
         }
 
         float half = tile.diamPx * 0.5f;
         int halfPx = tile.diamPx / 2;
-        blitCorner(g, tile, x, y, r, 0f, 0f, halfPx, argb);
-        blitCorner(g, tile, x + w - r, y, r, half, 0f, halfPx, argb);
-        blitCorner(g, tile, x, y + h - r, r, 0f, half, halfPx, argb);
-        blitCorner(g, tile, x + w - r, y + h - r, r, half, half, halfPx, argb);
+        blitCorner(tile, x, y, r, 0f, 0f, halfPx, argb);
+        blitCorner(tile, x + w - r, y, r, half, 0f, halfPx, argb);
+        blitCorner(tile, x, y + h - r, r, 0f, half, halfPx, argb);
+        blitCorner(tile, x + w - r, y + h - r, r, half, half, halfPx, argb);
+        SHAPE.submit(g, texture);
     }
 
     /** Rounds only the top-left and top-right corners while keeping the bottom edge flat. */
@@ -104,16 +114,18 @@ public final class RoundedRectRenderer {
             g.fill(x, y, x + w, y + h, argb);
             return;
         }
+        SHAPE.reset();
         if (w > r * 2) {
-            g.fill(x + r, y, x + w - r, y + r, argb);
+            solid(x + r, y, x + w - r, y + r, argb);
         }
         if (h > r) {
-            g.fill(x, y + r, x + w, y + h, argb);
+            solid(x, y + r, x + w, y + h, argb);
         }
         float half = tile.diamPx * 0.5f;
         int halfPx = tile.diamPx / 2;
-        blitCorner(g, tile, x, y, r, 0f, 0f, halfPx, argb);
-        blitCorner(g, tile, x + w - r, y, r, half, 0f, halfPx, argb);
+        blitCorner(tile, x, y, r, 0f, 0f, halfPx, argb);
+        blitCorner(tile, x + w - r, y, r, half, 0f, halfPx, argb);
+        SHAPE.submit(g, texture);
     }
 
     public static void drawBorder(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int argb) {
@@ -139,23 +151,25 @@ public final class RoundedRectRenderer {
             g.fill(x + w - 1, y + 1, x + w, y + h - 1, argb);
             return;
         }
+        SHAPE.reset();
 
         // Straight 1px edges strictly between the corner quadrants
         if (w > r * 2) {
-            g.fill(x + r, y, x + w - r, y + 1, argb);
-            g.fill(x + r, y + h - 1, x + w - r, y + h, argb);
+            solid(x + r, y, x + w - r, y + 1, argb);
+            solid(x + r, y + h - 1, x + w - r, y + h, argb);
         }
         if (h > r * 2) {
-            g.fill(x, y + r, x + 1, y + h - r, argb);
-            g.fill(x + w - 1, y + r, x + w, y + h - r, argb);
+            solid(x, y + r, x + 1, y + h - r, argb);
+            solid(x + w - 1, y + r, x + w, y + h - r, argb);
         }
 
         float half = tile.diamPx * 0.5f;
         int halfPx = tile.diamPx / 2;
-        blitCorner(g, tile, x, y, r, 0f, 0f, halfPx, argb);
-        blitCorner(g, tile, x + w - r, y, r, half, 0f, halfPx, argb);
-        blitCorner(g, tile, x, y + h - r, r, 0f, half, halfPx, argb);
-        blitCorner(g, tile, x + w - r, y + h - r, r, half, half, halfPx, argb);
+        blitCorner(tile, x, y, r, 0f, 0f, halfPx, argb);
+        blitCorner(tile, x + w - r, y, r, half, 0f, halfPx, argb);
+        blitCorner(tile, x, y + h - r, r, 0f, half, halfPx, argb);
+        blitCorner(tile, x + w - r, y + h - r, r, half, half, halfPx, argb);
+        SHAPE.submit(g, texture);
     }
 
     public static void drawFrame(GuiGraphicsExtractor g, int x, int y, int w, int h, int radius, int fill, int border) {
@@ -170,11 +184,12 @@ public final class RoundedRectRenderer {
         }
     }
 
-    private static void blitCorner(GuiGraphicsExtractor g, Tile tile, int x, int y, int r,
+    private static void blitCorner(Tile tile, int x, int y, int r,
             float uOff, float vOff, int srcSize, int argb) {
-        g.blit(RenderPipelines.GUI_TEXTURED, ATLAS_ID, x, y,
-                tile.u + uOff, tile.v + vOff,
-                r, r, srcSize, srcSize, ATLAS_W, ATLAS_H, argb);
+        float u = tile.u + uOff;
+        float v = tile.v + vOff;
+        SHAPE.addQuad(x, y, x + r, y + r, u / ATLAS_W, v / ATLAS_H,
+                (u + srcSize) / ATLAS_W, (v + srcSize) / ATLAS_H, argb);
     }
 
     /**
@@ -332,6 +347,7 @@ public final class RoundedRectRenderer {
         initialized = true;
         atlasImage = new NativeImage(ATLAS_W, ATLAS_H, true);
         atlasImage.fillRect(0, 0, ATLAS_W, ATLAS_H, 0);
+        atlasImage.setPixel(0, 0, 0xFFFFFFFF);
 
         int px = PAD;
         int py = PAD;

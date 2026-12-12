@@ -24,6 +24,10 @@ public final class SmoothScroll {
         return this.max;
     }
 
+    public boolean isMoving() {
+        return Math.abs(this.target - this.current) > 0.15f;
+    }
+
     public void setMax(int max) {
         this.max = Math.max(0, max);
         if (this.target > this.max) {
