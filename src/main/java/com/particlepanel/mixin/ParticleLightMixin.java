@@ -11,6 +11,7 @@ import java.util.List;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.util.Mth;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -131,12 +132,20 @@ public abstract class ParticleLightMixin implements FireworkParticleAccess {
         int bottom = level.getMinSectionY();
         int top = level.getMaxSectionY();
         if (y0 < bottom || y1 > top) return false;
+        var chunks = level.getChunkSource();
+        var emptySections = chunks.getLoadedEmptySections();
         for (int z = z0; z <= z1; z++) {
             for (int x = x0; x <= x1; x++) {
-                LevelChunk chunk = level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
-                if (chunk == null) return false;
-                var sections = chunk.getSections();
+                LevelChunk chunk = null;
                 for (int y = y0; y <= y1; y++) {
+                    if (emptySections.contains(SectionPos.asLong(x, y, z))) continue;
+                    // A missing entry says nothing about the chunk. Keep the original
+                    // checks for modded chunk sources and near the render-distance edge.
+                    if (chunk == null) {
+                        chunk = chunks.getChunk(x, z, ChunkStatus.FULL, false);
+                        if (chunk == null) return false;
+                    }
+                    var sections = chunk.getSections();
                     int idx = y - bottom;
                     if (idx >= sections.length || !sections[idx].hasOnlyAir()) return false;
                 }

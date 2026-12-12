@@ -36,6 +36,25 @@ public final class Runner {
     private static final Random RANDOM = new Random();
     private static final Int2ObjectOpenHashMap<DustParticleOptions> DUST_POOL = new Int2ObjectOpenHashMap<>(256);
 
+    private static final int FIREWORK_DUST_CACHE_SIZE = 2048;
+    private static final long[] FIREWORK_DUST_KEYS = new long[FIREWORK_DUST_CACHE_SIZE];
+    private static final DustParticleOptions[] FIREWORK_DUST = new DustParticleOptions[FIREWORK_DUST_CACHE_SIZE];
+
+    static DustParticleOptions fireworkDust(int rgb, double size) {
+        float scale = (float) Math.max(0.1, size);
+        int bits = Float.floatToRawIntBits(scale);
+        long key = ((long) (rgb & 0xFFFFFF) << 32) | Integer.toUnsignedLong(bits);
+        int hash = (bits ^ Integer.rotateLeft(rgb, 15)) * 0x9E3779B9;
+        int slot = (hash ^ (hash >>> 16)) & (FIREWORK_DUST_CACHE_SIZE - 1);
+        DustParticleOptions dust = FIREWORK_DUST[slot];
+        if (dust == null || FIREWORK_DUST_KEYS[slot] != key) {
+            dust = new DustParticleOptions(rgb & 0xFFFFFF, scale);
+            FIREWORK_DUST[slot] = dust;
+            FIREWORK_DUST_KEYS[slot] = key;
+        }
+        return dust;
+    }
+
     private static Scene loopScene;
     private static boolean loopEnabled;
     private static int loopCooldown;
@@ -150,7 +169,7 @@ public final class Runner {
         }
         try {
             boolean shaders = fullbright && FireworkShaderState.active();
-            float brightness = shaders ? 0.90f : 1.0f;
+            float brightness = shaders ? 0.95f : 1.0f;
             float opacity = shaders ? 0.78f : 1.0f;
             Particle particle = ParticleUtil.spawnParticle(
                     options, x, y, z, cx, cy, cz,
