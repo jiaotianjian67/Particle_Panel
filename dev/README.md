@@ -1,6 +1,6 @@
 # dev/ 说明
 
-这里放的是开发过程的中间物，**不是构建所需**。构建只需要项目根目录的 `src/`、`libs/`、`build.sh`。
+日常入口为 `version.ps1` 和 `workflow.py`，见[开发流程](../docs/workflow/development.md)。构建只需要项目根目录的 `src/`、`libs/`、`build.sh`。
 
 - `patches/`：2026-12-05 ~ 2026-12-08 期间用 Python 做增量修改时留下的 `patch_*.py`。
   它们记录每一次改动的“思路/替换文本”，但：
