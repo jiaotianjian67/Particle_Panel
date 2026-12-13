@@ -355,12 +355,16 @@ public final class FireworkShapes {
     }
 
     public static List<double[]> line(int count, double du, double dv, double dw, double spread) {
+        return line(count, du, dv, dw, spread, java.util.concurrent.ThreadLocalRandom.current());
+    }
+
+    static List<double[]> line(int count, double du, double dv, double dw, double spread, Random random) {
         List<double[]> out = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             double t = (double) i / Math.max(1, count - 1);
-            out.add(new double[]{du * t + (Math.random() - 0.5) * spread,
-                    dv * t + (Math.random() - 0.5) * spread,
-                    dw * t + (Math.random() - 0.5) * spread});
+            out.add(new double[]{du * t + (random.nextDouble() - 0.5) * spread,
+                    dv * t + (random.nextDouble() - 0.5) * spread,
+                    dw * t + (random.nextDouble() - 0.5) * spread});
         }
         return out;
     }

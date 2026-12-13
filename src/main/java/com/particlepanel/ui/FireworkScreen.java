@@ -14,6 +14,7 @@ import com.particlepanel.panel.OriginMode;
 import com.particlepanel.panel.Runner;
 import com.particlepanel.panel.Shot;
 import com.particlepanel.panel.Show;
+import com.particlepanel.net.ShowRemote;
 import com.particlepanel.panel.ShowCodec;
 import com.particlepanel.panel.ShowGenerator;
 import com.particlepanel.panel.ShowRunner;
@@ -297,6 +298,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor main, int mouseX, int mouseY, float partialTick) {
+        String remoteNotice = ShowRemote.notice();
+        if (remoteNotice != null) status(remoteNotice);
         if (this.statusTicks > 0) this.statusTicks--;
         boolean separatePlayback = canSeparatePlayback();
         GuiGraphicsExtractor graphics = UiFrameCache.begin(main, this, this.viewport, mouseX, mouseY,
@@ -1044,9 +1047,15 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
 
         if (inEditorView(ry)) {
-            boolean hov = hover(innerX, ry, innerW, 12) && inEditor();
-            Ui.button(g, this.font, innerX, ry, innerW, 12, "预览这一发", hov, true);
-            hot("act:preview", innerX, ry, innerW, 12);
+            int half=(innerW-2)/2;
+            Ui.button(g, this.font, innerX, ry, half, 12, half<52 ? "预览" : "预览这一发",
+                    hover(innerX, ry, half, 12) && inEditor(), true);
+            hot("act:preview", innerX, ry, half, 12);
+            int sx=innerX+half+2;
+            boolean enabled=ShowRemote.supported() && !ShowRemote.busy();
+            Ui.button(g, this.font, sx, ry, half, 12, half<52 ? "托管" : "服务器单发",
+                    hover(sx, ry, half, 12) && inEditor(),enabled);
+            if(enabled) hot("act:hostone",sx,ry,half,12);
         }
         g.disableScissor();
         this.editorScrollRect[0] = x + w - sbW - 2;
@@ -1443,6 +1452,12 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         int ay = y + 13;
         int ax = x;
         ax = actionButton(g, ax, ay, 36, "播放", "act:play", ShowRunner.isPlaying() ? cfg.ok() : cfg.text());
+        boolean online = ShowRemote.supported();
+        if (online) ax = actionButton(g, ax, ay, 58, ShowRemote.label(), "act:host", cfg.accent());
+        else {
+            Ui.button(g, this.font, ax, ay, 58, 12, "服务端未启用", false, false);
+            ax+=61;
+        }
         ax = actionButton(g, ax, ay, 32, "停止", "act:stop", cfg.warn());
         ax = actionButton(g, ax, ay, 46, "清空粒子", "act:clear", cfg.err());
         ax = actionButton(g, ax, ay, 46, "自动编排", "act:auto", cfg.accent());
@@ -3198,6 +3213,19 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     private void doAction(String action) {
         Minecraft client = Minecraft.getInstance();
         switch (action) {
+            case "host" -> ShowRemote.control(client,this.show);
+            case "hostone" -> {
+                Shot selected=selectedShot();
+                if(selected==null || ShowRemote.busy()) return;
+                Show single=this.show.copy();
+                single.shots.clear();
+                Shot shot=selected.copy();
+                shot.time=0;
+                shot.enabled=true;
+                single.shots.add(shot);
+                single.loop=false;
+                ShowRemote.control(client,single);
+            }
             case "previewshow" -> {
                 if (client.level == null || client.player == null) {
                     status("请先进入世界");
@@ -3843,6 +3871,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             String title = null;
             String badge = null;
             switch (hot.id) {
+                case "act:host" -> title = ShowRemote.supported() ? "管理员托管当前时间线，单发见右侧编辑区" : "服务器未安装兼容版本";
                 case "act:play" -> { title = ShowRunner.isPlaying() ? "停止播放烟花秀" : "播放整场烟花秀"; badge = this.shortcuts.display("play"); }
                 case "act:stop" -> { title = "停止播放"; badge = this.shortcuts.display("play"); }
                 case "act:save" -> { title = "保存当前烟花秀"; badge = this.shortcuts.display("save"); }
