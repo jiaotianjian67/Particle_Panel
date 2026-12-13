@@ -179,7 +179,7 @@
 
 JDK 25 と Git Bash を使用します。[環境構築の手順](HANDOFF.md) に従って依存関係とパスを設定し、`./build.sh` を実行すると `dist/` に JAR が生成されます。
 
-[リリース](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 計測結果](docs/OPTIMIZATION_v1.8.0-beta.5.md) · [画質比較](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/OPTIMIZATION_v1.8.1-beta.1.md) · [バージョンの系譜](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/VERSIONS.md) · [不具合報告](https://github.com/jiaotianjian67/Particle_Panel/issues)
+[リリース](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 計測結果](docs/optimization/benchmarks.md#b5) · [画質比較](docs/optimization/benchmarks.md#b6) · [バージョンの系譜](docs/VERSIONS.md) · [不具合報告](https://github.com/jiaotianjian67/Particle_Panel/issues)
 
 - [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock) · パーティクルの生成に必要な前提 MOD。
 - [TianKong-y/DynFirework](https://github.com/TianKong-y/DynFirework) · 1.8.x の空気抵抗、尾の冷却、十字分裂、明滅の表現で参考にしたプロジェクトです。別途導入する必要はありません。

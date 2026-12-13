@@ -1,6 +1,6 @@
 # ParticlePanel 版本关系
 
-实线表示代码继承或合并，虚线表示发布版本取代关系。蓝色为正式版，橙色为本地测试版。1.8.0 的五个 Beta 通过独立 PR 留存。
+实线表示代码继承或合并，虚线表示发布版本取代关系。蓝色为正式版，橙色为预发布版。1.8.0 的五个 Beta 通过独立 PR 留存。
 
 ```mermaid
 flowchart TD
@@ -20,14 +20,14 @@ flowchart TD
   v172 -->|第一父提交| v18
   v18 -. 取代旧稳定版 .-> v172
   v18 -. 收录并取代测试版 .-> b5
-  v18 -->|开发基线| next["1.8.1-beta.1 · Issue #39 · 设置与烟花细节"]
+  v18 -->|开发基线| next["1.8.1-beta.1 · PR #40 · 设置与烟花细节"]
   classDef stable fill:#16446c,color:#fff,stroke:#63b4fa
   classDef testing fill:#844115,color:#fff,stroke:#f0a44a
   class v16,v171,v172,v18 stable
   class next testing
 ```
 
-图中 b1 即 beta.1，以此类推。1.7.1 在 beta/1.7 上打正式标签，到 1.7.2 才由 #8 整体合回 main。1.8.0 的 b1 至 b5 按合并先后排列，GitHub 没有为它们单独打标签。
+图中 b1 即 beta.1，以此类推。1.7.1 在 beta/1.7 上打正式标签，到 1.7.2 才由 #8 整体合回 main。1.8.0 的 b1 至 b5 按合并先后排列，原发布时未单独打标签，后按下表“合入后”提交补发历史预发布版。
 
 ## 1.8.0 的实际合并顺序
 
@@ -35,15 +35,15 @@ flowchart TD
 
 | 版本 / PR | 工作分支末提交 | 第一父提交 | 合入后 |
 |---|---|---|---|
-| b1 · #31 | 491699e | 0a82693 | d52efe8 |
-| b2 · #28 | a88895e | d52efe8 | 00167d5 |
-| b3 · #32 | 560d69e | 00167d5 | 40459e5 |
-| b4 · #34 | aaa4f16 | 40459e5 | a51e963 |
-| b5 · #36 | bc2da9e | a51e963 | 5870e77 |
+| [b1](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0-beta.1) · #31 | 491699e | 0a82693 | d52efe8 |
+| [b2](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0-beta.2) · #28 | a88895e | d52efe8 | 00167d5 |
+| [b3](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0-beta.3) · #32 | 560d69e | 00167d5 | 40459e5 |
+| [b4](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0-beta.4) · #34 | aaa4f16 | 40459e5 | a51e963 |
+| [b5](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0-beta.5) · #36 | bc2da9e | a51e963 | 5870e77 |
 | 发布准备 · #37 | 8b816ba | 5870e77 | 7dcb651 |
 | 正式归档 · #38 | 7dcb651 | 0a82693 | 4f6de80 |
 
-1.8.1-beta.1 直接基于 4f6de80，分支为 `codex/v1.8.1-beta1-quality-settings`。正式下载仍指向 [1.8.0](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0)。
+1.8.1-beta.1 经 #40 合入 84c9da1，直接基于 4f6de80，分支为 `codex/v1.8.1-beta1-quality-settings`。正式下载仍指向 [1.8.0](https://github.com/jiaotianjian67/Particle_Panel/releases/tag/v1.8.0)。
 
 
-[1.8.1-beta.1 五档对照和复测](OPTIMIZATION_v1.8.1-beta.1.md)
+[1.8.1-beta.1 五档对照和复测](optimization/benchmarks.md#b6)

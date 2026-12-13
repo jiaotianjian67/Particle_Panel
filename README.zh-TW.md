@@ -179,7 +179,7 @@
 
 使用 JDK 25 與 Git Bash。請先依[環境說明](HANDOFF.md) 準備相依項目與本機路徑，再執行 `./build.sh`。產物位於 `dist/`。
 
-[版本紀錄](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 效能紀錄](docs/OPTIMIZATION_v1.8.0-beta.5.md) · [五段畫質測試](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/OPTIMIZATION_v1.8.1-beta.1.md) · [版本關係圖](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/VERSIONS.md) · [回報問題](https://github.com/jiaotianjian67/Particle_Panel/issues)
+[版本紀錄](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 效能紀錄](docs/optimization/benchmarks.md#b5) · [五段畫質測試](docs/optimization/benchmarks.md#b6) · [版本關係圖](docs/VERSIONS.md) · [回報問題](https://github.com/jiaotianjian67/Particle_Panel/issues)
 
 - [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock) · 必要前置，提供粒子生成功能。
 - [TianKong-y/DynFirework](https://github.com/TianKong-y/DynFirework) · 1.8.x 煙火物理與視覺設計參考，涵蓋空氣阻力、尾跡冷卻、十字分裂與閃爍。無須另外安裝。

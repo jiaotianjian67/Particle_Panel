@@ -179,7 +179,7 @@
 
 使用 JDK 25 和 Git Bash。先按 [环境说明](HANDOFF.md) 准备依赖和本地路径，再运行 `./build.sh`，产物位于 `dist/`。
 
-[版本历史](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 性能记录](docs/OPTIMIZATION_v1.8.0-beta.5.md) · [五档测试](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/OPTIMIZATION_v1.8.1-beta.1.md) · [版本关系图](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/VERSIONS.md) · [反馈问题](https://github.com/jiaotianjian67/Particle_Panel/issues)
+[版本历史](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 性能记录](docs/optimization/benchmarks.md#b5) · [五档测试](docs/optimization/benchmarks.md#b6) · [版本关系图](docs/VERSIONS.md) · [反馈问题](https://github.com/jiaotianjian67/Particle_Panel/issues)
 
 - [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock) · 必需前置，提供粒子生成能力。
 - [TianKong-y/DynFirework](https://github.com/TianKong-y/DynFirework) · 1.8.x 烟花物理与视觉设计参考，涵盖空气阻力、尾迹冷却、十字裂变和闪烁。无需另装。
