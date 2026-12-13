@@ -27,6 +27,7 @@ public final class FireworkPhysicsEngine {
     private static final List<ActiveStar> STARS = new ArrayList<>();
     private static final List<ScheduledAction> SCHEDULED = new ArrayList<>();
     private static long tickClock;
+    static void seed(long seed) { RANDOM.setSeed(seed); }
 
     private FireworkPhysicsEngine() {
     }
@@ -40,6 +41,16 @@ public final class FireworkPhysicsEngine {
         }
         STARS.clear();
         SCHEDULED.clear();
+    }
+
+    /** Called only by the opt-in pair test, never in the render loop. */
+    public static long devStateHash() {
+        long h=1;
+        for (ActiveStar s:STARS) {
+            for (double v:new double[]{s.x,s.y,s.z,s.vx,s.vy,s.vz,s.baseRgb1,s.baseRgb2})
+                h=31*h+Double.doubleToLongBits(v);
+        }
+        return h;
     }
 
     public static int activeStarCount() {
@@ -899,9 +910,9 @@ public final class FireworkPhysicsEngine {
             case PARACHUTE -> FireworkShapes.parachute(count);
             case SERPENT -> FireworkShapes.serpent(count);
             case JELLYFISH -> FireworkShapes.jellyfishCap(count, RANDOM);
-            case COMET -> FireworkShapes.line(count, 1.6, 0.65, 0.4, 0.25);
-            case METEOR -> FireworkShapes.line(count, -1.8, -0.5, -0.4, 0.25);
-            case ROCKET -> FireworkShapes.line(count, 0.15, 2.1, 0.15, 0.18);
+            case COMET -> FireworkShapes.line(count, 1.6, 0.65, 0.4, 0.25, RANDOM);
+            case METEOR -> FireworkShapes.line(count, -1.8, -0.5, -0.4, 0.25, RANDOM);
+            case ROCKET -> FireworkShapes.line(count, 0.15, 2.1, 0.15, 0.18, RANDOM);
             case TEXT -> {
                 String content = text != null && !text.isBlank() ? text : preset.defaultText;
                 List<double[]> raw = FireworkText.points(content);

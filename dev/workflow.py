@@ -427,6 +427,8 @@ def publish(plan, opt):
     tag, title, notes, body = prepare(plan)
     record = tested()
     require(installed(JAR), "Install tested JAR first")
+    if plan.get("multiplayer"):
+        require(read(WORK/"pair-pass.json").get("sha")==record["sha"], "Run check-multi first")
     if plan["benchmark"]:
         result = read(WORK/"bench-pass.json")
         require(result.get("sha")==record["sha"] and result.get("baseline"), "Run bench with -Baseline first")
@@ -518,6 +520,8 @@ def docs():
     files = [*Path(".").glob("README*.md"),Path("HANDOFF.md"),Path("AGENTS.md"),
              *Path("docs/workflow").glob("*.md"),*Path("docs/architecture").glob("*.md"),
              *Path("docs/optimization").glob("*.md"),Path("docs/VERSIONS.md")]
+    for category in ("testing","decisions","roadmap"):
+        files.extend(Path("docs",category).glob("*.md"))
     for file in files:
         text = file.read_text("utf8")
         for link in re.findall(r"\]\(([^)]+)\)",text):
@@ -535,7 +539,7 @@ def docs():
 
 def main():
     cli = argparse.ArgumentParser()
-    cli.add_argument("action", choices="status handoff start build check install bench prepare publish verify docs".split())
+    cli.add_argument("action", choices="status handoff start build check install bench prepare publish verify docs check-multi check-server install-server".split())
     for key in ("online","install","apply","refresh"):
         cli.add_argument("--"+key,action="store_true")
     for key in ("version","target","title","baseline","approvesha"):
@@ -546,6 +550,15 @@ def main():
     require(f'VERSION="{VERSION}+{MC}"' in Path("build.sh").read_text("utf8"),"Version mismatch")
     if action in ("status","handoff"):
         summary(opt)
+    elif action in ("check-server","check-multi","install-server"):
+        tested()
+        if action=="install-server":
+            require(read(WORK/"pair-pass.json").get("sha")==sha(JAR),"Run check-multi first")
+        script="multiplayer.py" if action=="check-multi" else "local_server.py"
+        cmd=[sys.executable,"-X","utf8",str(ROOT/"dev"/script)]
+        if action=="check-server":
+            cmd.append("--check")
+        subprocess.run(cmd,check=True)
     elif action=="docs":
         docs()
     elif action=="start":
@@ -580,6 +593,8 @@ def main():
                 print("Reused both + viewport PASS 634/634")
         if action=="install" or (action=="check" and opt.install):
             tested()
+            if read(plan_path(VERSION)).get("multiplayer"):
+                require(read(WORK/"pair-pass.json").get("sha")==sha(JAR), "Run check-multi before install")
             deploy(JAR,GAME)
             require(installed(JAR),"Install mismatch")
             print("PWT&TACS verified",sha(JAR))

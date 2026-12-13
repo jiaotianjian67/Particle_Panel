@@ -26,6 +26,41 @@ public final class ShowRunner {
     private static final Random RANDOM = new Random();
     private static final List<Rocket> ROCKETS = new ArrayList<>();
 
+    private static boolean hosted;
+    private static long sessionSeed;
+    private static float hostYaw;
+    public static String hostedName() { return hosted ? show.name : ""; }
+
+    public static Vec3 hostedCenter() {
+        return hosted ? center(show, origin) : null;
+    }
+
+    public static Vec3 center(Show source, double[] base) {
+        double x=0, y=0, z=0;
+        int count=0;
+        for (Shot shot : source.shots) {
+            if (!shot.enabled) continue;
+            x+=shot.offX;
+            y+=shot.offY;
+            z+=shot.offZ;
+            count++;
+        }
+        int n=Math.max(1,count);
+        return new Vec3(base[0]+x/n,base[1]+y/n,base[2]+z/n);
+    }
+
+    public static boolean isHosted() { return hosted; }
+
+    public static void playHosted(Show source, Minecraft client, long seed, float yaw) {
+        stop();
+        playAt(source,client,new double[]{source.manualX,source.manualY,source.manualZ});
+        hosted=true;
+        sessionSeed=seed;
+        hostYaw=yaw;
+        RANDOM.setSeed(seed);
+        FireworkPhysicsEngine.seed(seed);
+    }
+
     private static Show show;
     private static double[] origin;
     private static int age;
@@ -52,6 +87,7 @@ public final class ShowRunner {
         }
         Show copy = source.copy();
         copy.clampValues();
+        hosted = false;
         show = copy;
         origin = forcedOrigin != null ? forcedOrigin.clone() : resolveOrigin(client, copy);
         age = 0;
@@ -64,6 +100,7 @@ public final class ShowRunner {
     }
 
     public static void stop() {
+        hosted = false;
         playing = false;
         PENDING.clear();
         clearRockets();
@@ -188,6 +225,7 @@ public final class ShowRunner {
         for (Iterator<Pending> iterator = PENDING.iterator(); iterator.hasNext(); ) {
             Pending pending = iterator.next();
             if (age >= pending.due) {
+                if (hosted) FireworkPhysicsEngine.seed(pending.seed);
                 FireworkPhysicsEngine.spawnShell(pending.preset, pending.origin, pending.scale, pending.yaw,
                         pending.text, pending.colorFrames, pending.lifeScale, pending.effects, pending.sound, client);
                 if (pending.sound) {
@@ -202,7 +240,7 @@ public final class ShowRunner {
             if (shot.enabled) fire(client, shot);
         }
         age++;
-        if (!show.loop && !stashed && age > duration + 1) {
+        if (!hosted && !show.loop && !stashed && age > duration + 1) {
             stashed = true;
             ShowStore.stash(show);
         }
@@ -224,8 +262,10 @@ public final class ShowRunner {
         if (preset == null) {
             return;
         }
+        long seed = sessionSeed + 0x9E3779B97F4A7C15L * nextShot;
+        if (hosted) RANDOM.setSeed(seed);
         double[] pos = shotPosition(origin, shot);
-        double yaw = yawOf(client);
+        double yaw = hosted ? hostYaw : yawOf(client);
         List<ColorFrame> frames = shot.colorFrames.isEmpty() ? null : new ArrayList<>(shot.colorFrames);
         EffectParams fx = shot.effects == null ? new EffectParams() : shot.effects.copy();
         boolean launch = shot.launch && show != null && show.launchTrails
@@ -243,8 +283,9 @@ public final class ShowRunner {
                 playLaunch(client, launchPos);
             }
             PENDING.add(new Pending(age + TRAIL_TICKS, preset, pos, shot.scale, yaw, shot.text,
-                    frames, shot.lifeScale(), fx, sound));
+                    frames, shot.lifeScale(), fx, sound, seed));
         } else {
+            if (hosted) FireworkPhysicsEngine.seed(seed);
             FireworkPhysicsEngine.spawnShell(preset, pos, shot.scale, yaw, shot.text,
                     frames, shot.lifeScale(), fx, sound, client);
             if (sound) {
@@ -294,6 +335,12 @@ public final class ShowRunner {
         switch (source.originMode) {
             case MANUAL -> {
                 return new double[]{source.manualX, source.manualY, source.manualZ};
+            }
+            case PLAYER -> {
+                if (client.player == null) return new double[]{0,80,0};
+                Vec3 eye=client.player.getEyePosition();
+                double yaw=Math.toRadians(client.player.getYRot());
+                return new double[]{eye.x-45*Math.sin(yaw), eye.y+18, eye.z+45*Math.cos(yaw)};
             }
             case CROSSHAIR -> {
                 HitResult hit = client.hitResult;
@@ -391,7 +438,7 @@ public final class ShowRunner {
     }
 
     private record Pending(int due, FireworkPreset preset, double[] origin, double scale, double yaw,
-            String text, List<ColorFrame> colorFrames, double lifeScale, EffectParams effects, boolean sound) {
+            String text, List<ColorFrame> colorFrames, double lifeScale, EffectParams effects, boolean sound, long seed) {
     }
 
     private static final class Rocket {

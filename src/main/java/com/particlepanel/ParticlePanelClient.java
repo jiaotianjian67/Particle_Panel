@@ -58,6 +58,7 @@ public final class ParticlePanelClient implements ClientModInitializer {
             }));
         });
 
+        com.particlepanel.net.ShowRemote.register();
         ClientPlayNetworking.registerGlobalReceiver(ShowPayload.TYPE, (payload, context) -> {
             Show show = ShowCodec.fromJson(payload.json());
             if (show != null) {
@@ -90,7 +91,9 @@ public final class ParticlePanelClient implements ClientModInitializer {
             com.particlepanel.viewport.EditorCamera.tick(client);
             com.particlepanel.panel.Runner.tick(client);
             com.particlepanel.panel.FireworkPhysicsEngine.tick(client);
+            com.particlepanel.net.ShowRemote.tick(client);
             com.particlepanel.panel.ShowRunner.tick(client);
+            com.particlepanel.dev.HostedTest.tick(client);
             com.particlepanel.dev.DevAutoTest.tick(client);
         });
 

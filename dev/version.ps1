@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('status','handoff','start','build','check','install','bench','prepare','publish','verify','docs')]
+    [ValidateSet('status','handoff','start','build','check','install','bench','prepare','publish','verify','docs','check-multi','check-server','install-server')]
     [string]$Action = 'status',
     [string]$Version, [string]$Target, [string]$Title,
     [string]$Baseline, [ValidateRange(1,10)][int]$Rounds = 3,

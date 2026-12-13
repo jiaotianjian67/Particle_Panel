@@ -28,6 +28,7 @@ public final class ParticlePanelMain implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        com.particlepanel.net.ShowHost.register();
         PayloadTypeRegistry.clientboundPlay().registerLarge(ShowPayload.TYPE, ShowPayload.CODEC, 4_000_000);
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("ppanelplay")

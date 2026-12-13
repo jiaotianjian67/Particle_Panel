@@ -21,6 +21,10 @@ flowchart TD
   v18 -. 取代旧稳定版 .-> v172
   v18 -. 收录并取代测试版 .-> b5
   v18 -->|开发基线| next["1.8.1-beta.1 · PR #40 · 设置与烟花细节"]
+  next --> base19["beta/1.8 · #47 · ce59ea6"]
+  base19 --> maintenance["1.8.1-beta.2 · 碰撞验证 · 计划"]
+  base19 --> line19["beta/1.9 · 本地开发基线"]
+  line19 --> dev19["1.9.0-beta.1 · Issue #48 · 多人托管"]
   classDef stable fill:#16446c,color:#fff,stroke:#63b4fa
   classDef testing fill:#844115,color:#fff,stroke:#f0a44a
   class v16,v171,v172,v18 stable
