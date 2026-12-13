@@ -36,6 +36,8 @@
 - **语言与格式规范**：
   - 每个正式版或 Beta 版本各开独立的版本 PR，正文只记录本版本的变更与验证，并用 `Closes #<issue>` 关联对应 Issue。前置版本尚未合入时，后续 PR 可先以该版本分支为基线，待前置 PR 合入后再切回目标开发分支。
   - GitHub **版本 Issue 与 Pull Request 标题**统一写为 **`[v<版本号>] 中文标题`**，例如 `[v1.8.0-beta.2] 优化烟花秀性能与升空尾迹`。代码标识符、分支名与命令可保留英文。
+  - **GitHub Release 标题**（name 字段）：正式版、Beta、历史补发一律使用 `ParticlePanel <tag_name> (MC <Minecraft版本>)`。直接使用完整标签名（含一个小写 v），MC 版本取对应构建的游戏版本。使用半角括号和单个半角空格。正式版示例 `ParticlePanel v1.8.0 (MC 26.1.2)`，Beta 示例 `ParticlePanel v1.8.1-beta.1 (MC 26.1.2)`。
+  - 标题不加方括号、中点、功能摘要、正式版或补发字样。变化和补发来源写入双语正文，Beta 勾选 Pre-release。发布前按模板生成标题，发布后读取 name 与预期逐字核对。修正标题只更新 name，保留标签、正文、附件、预发布及 Latest 状态。
   - **GitHub Release Notes** 必须采用**上下分块的全中英双语**格式（上半部分完整纯中文 + `---` 分隔线 + 下半部分完整纯英文）；
   - **Issue 正文与评论、Pull Request 正文**采用**「纯中文 + `<details><summary>🌐 English</summary>...</details>` 折叠英文」**双语格式；Milestone 描述为纯文本字段，保持简洁 `中文 / English`。
 
