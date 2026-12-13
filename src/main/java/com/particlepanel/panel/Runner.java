@@ -118,6 +118,13 @@ public final class Runner {
         return !RUNS.isEmpty();
     }
 
+    static void freezeFireworks() {
+        for (Particle particle:TRACKED) {
+            if (particle instanceof FireworkParticleAccess f && (f.particlepanel$isNativeTick() || f.particlepanel$isFullbright()))
+                f.particlepanel$freezePosition();
+        }
+    }
+
     public static int trackedCount() {
         return TRACKED.size();
     }

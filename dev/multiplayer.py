@@ -1,4 +1,4 @@
-"""One Fabric dedicated server, two real clients. Never targets a public host."""
+"""One Fabric dedicated server, three real clients. Never targets a public host."""
 import re
 import subprocess
 import time
@@ -87,11 +87,14 @@ def run(server_only=False):
         print("Matching star states",states(guest))
         for result in [guest,host]:
             require("[PAIR] stopped 1" in result,"Stop failed")
+            require("[FREEZE] hosted=true frozen=true" in result,"Server pause failed")
+        require("[FREEZE] hosted=false frozen=true" in guest and "[FREEZE] continued=true" in guest,
+                "Local pause/resume failed")
         require("需要管理员播放权限" in guest,"Guest permission check failed")
         wait(server,"pair-server","PPHost left the game",25)
         wait(server,"PPGuest","[PAIR] run=2 frame=190",25)
         require(re.search(r"frame=190 stars=[1-9]",output("PPGuest")),"Missing stars after disconnect")
-        require(all(sha(WORK/game/"mods"/JAR.name)==sha(JAR) for game in ("PPHost","PPGuest","server")),"JAR mismatch")
+        require(all(sha(WORK/game/"mods"/JAR.name)==sha(JAR) for game in ("PPHost","PPGuest","PPLate",SERVER.name)),"JAR mismatch")
         wait(late,"PPLate","frame=390",45)
         wait(server,"PPGuest","frame=390",10)
         def snapshot(name):

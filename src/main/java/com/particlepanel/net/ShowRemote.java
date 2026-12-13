@@ -19,7 +19,12 @@ public final class ShowRemote {
     private static Transfer incoming;
     private static Show ready;
     private static long session, start, timeout, end;
+    private static long pausedAt=-1;
     private static float yaw;
+
+    public static void togglePause() {
+        if (end!=0 && supported()) ClientPlayNetworking.send(signal(pausedAt<0 ? PAUSE : RESUME,session));
+    }
     private static long probe, bestRoundTrip, clockOffset;
     private static int samples;
     private static java.util.concurrent.CompletableFuture<Show> decoding;
@@ -61,6 +66,7 @@ public final class ShowRemote {
         ready=null;
         level=null;
         end=0;
+        pausedAt=-1;
         notice=null;
     }
 
@@ -150,6 +156,21 @@ public final class ShowRemote {
                     end=start+(ready.durationTicks()+200L)*50_000_000L;
                     yaw=Float.intBitsToFloat(p.index());
                 }
+                case PAUSE -> {
+                    if (session!=p.id() || end==0) return;
+                    pausedAt=java.nio.ByteBuffer.wrap(p.data()).getLong();
+                    if (ShowRunner.isHosted()) ShowRunner.setPaused(true);
+                    notice="服务器演出已暂停";
+                }
+                case RESUME -> {
+                    if (session!=p.id() || end==0) return;
+                    long previous=start;
+                    start=java.nio.ByteBuffer.wrap(p.data()).getLong()-clockOffset;
+                    end+=start-previous;
+                    pausedAt=-1;
+                    if (ShowRunner.isHosted()) ShowRunner.setPaused(false);
+                    notice="服务器演出已继续";
+                }
                 case STOP -> {
                     if(session==p.id()) { reset(); notice="服务器已停止演出"; }
                 }
@@ -174,6 +195,7 @@ public final class ShowRemote {
             samples=0;
             sampleClock();
         }
+        if (pausedAt>=0) now=start+pausedAt;
         if(end!=0 && ready!=null && now>=start && now<end) {
             LoggerFactory.getLogger("ParticlePanel").info("[SYNC] lagMs={} rttMs={}",(now-start)/1e6,bestRoundTrip/1e6);
             ShowRunner.playHosted(ready,mc,session,yaw);
@@ -183,7 +205,8 @@ public final class ShowRemote {
         }
         if (end!=0 && now>=start && now<end && ShowRunner.isHosted()) {
             int target=(int)((now-start)/50_000_000L)+1;
-            ShowRunner.advanceHosted(mc,target);
+            if (!ShowRunner.isPaused()) ShowRunner.advanceHosted(mc,target);
+            if (pausedAt>=0 && ShowRunner.age()>=target) ShowRunner.setPaused(true);
         }
         if(end!=0 && now>=end) {
             if(ShowRunner.isHosted()) ShowRunner.stop();

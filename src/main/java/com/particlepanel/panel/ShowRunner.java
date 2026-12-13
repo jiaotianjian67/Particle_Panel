@@ -27,6 +27,19 @@ public final class ShowRunner {
     private static final List<Rocket> ROCKETS = new ArrayList<>();
 
     private static boolean hosted;
+    private static boolean paused;
+
+    public static boolean isPaused() { return paused; }
+    public static boolean canPause() {
+        return playing || paused || FireworkPhysicsEngine.activeStarCount()>0;
+    }
+
+    public static void setPaused(boolean value) {
+        if (paused==value) return;
+        paused=value;
+        if (paused) Runner.freezeFireworks();
+        com.particlepanel.ui.UiFrameCache.markDirty();
+    }
     private static long sessionSeed;
     private static float hostYaw;
     public static String hostedName() { return hosted ? show.name : ""; }
@@ -116,6 +129,7 @@ public final class ShowRunner {
         }
         Show copy = source.copy();
         copy.clampValues();
+        setPaused(false);
         hosted = false;
         show = copy;
         origin = forcedOrigin != null ? forcedOrigin.clone() : resolveOrigin(client, copy);
@@ -129,6 +143,7 @@ public final class ShowRunner {
     }
 
     public static void stop() {
+        setPaused(false);
         hosted = false;
         playing = false;
         PENDING.clear();
@@ -178,7 +193,7 @@ public final class ShowRunner {
     }
 
     public static void tick(Minecraft client) {
-        if (!playing) {
+        if (!playing || paused) {
             return;
         }
         if (client == null || client.player == null || client.level == null || show == null) {

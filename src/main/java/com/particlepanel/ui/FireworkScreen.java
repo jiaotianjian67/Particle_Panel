@@ -154,6 +154,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     private String status = "";
     private int statusTicks;
+    private int heldPlayKey=-1;
     private boolean loadOpen;
     private int dialogScroll;
 
@@ -1469,7 +1470,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         // Parallel workspace: Particle System tab lives in top bar (no subordinate back button here)
         int ay = y + 13;
         int ax = x;
-        ax = actionButton(g, ax, ay, 36, "播放", "act:play", ShowRunner.isPlaying() ? cfg.ok() : cfg.text());
+        ax = actionButton(g, ax, ay, 36, ShowRunner.isPaused() ? "继续" : ShowRunner.canPause() ? "暂停" : "播放", "act:play", ShowRunner.isPlaying() ? cfg.ok() : cfg.text());
         boolean online = ShowRemote.supported();
         if (online) ax = actionButton(g, ax, ay, 58, ShowRemote.label(), "act:host", cfg.accent());
         else {
@@ -2692,7 +2693,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 return true;
             }
             if (shortcuts.matches("play", key, event.modifiers())) {
-                doAction(ShowRunner.isPlaying() ? "stop" : "play");
+                if (heldPlayKey!=key) doAction("play");
+                heldPlayKey=key;
                 return true;
             }
         }
@@ -2737,6 +2739,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
+        if (event.key()==heldPlayKey) heldPlayKey=-1;
         UiFrameCache.markDirty();
         this.viewport.keyReleased(event);
         return super.keyReleased(event);
@@ -3301,6 +3304,15 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 }
             }
             case "play" -> {
+                if (ShowRunner.isHosted()) {
+                    ShowRemote.togglePause();
+                    return;
+                }
+                if (ShowRunner.canPause()) {
+                    ShowRunner.setPaused(!ShowRunner.isPaused());
+                    status(ShowRunner.isPaused() ? "本地演出已暂停" : "本地演出已继续");
+                    return;
+                }
                 if (client.level == null || client.player == null) {
                     status("请先进入世界");
                     return;
@@ -3892,8 +3904,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             String badge = null;
             switch (hot.id) {
                 case "act:host" -> title = ShowRemote.supported() ? "管理员托管当前时间线，单发见右侧编辑区" : "服务器未安装兼容版本";
-                case "act:play" -> { title = ShowRunner.isPlaying() ? "停止播放烟花秀" : "播放整场烟花秀"; badge = this.shortcuts.display("play"); }
-                case "act:stop" -> { title = "停止播放"; badge = this.shortcuts.display("play"); }
+                case "act:play" -> { title = ShowRunner.isPaused() ? "原地继续" : ShowRunner.canPause() ? "暂停烟花与尾迹" : "播放整场烟花秀"; badge = this.shortcuts.display("play"); }
+                case "act:stop" -> { title = "停止本地播放并复位"; }
                 case "act:save" -> { title = "保存当前烟花秀"; badge = this.shortcuts.display("save"); }
                 case "shot:dup" -> { title = "再制选中镜头"; badge = this.shortcuts.display("duplicate"); }
                 case "shot:del" -> { title = "删除选中镜头"; badge = this.shortcuts.display("delete"); }

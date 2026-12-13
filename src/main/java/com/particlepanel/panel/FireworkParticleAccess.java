@@ -24,6 +24,7 @@ public interface FireworkParticleAccess {
             double dx0, double dy0, double dz0, double gravity, float baseAlpha, int life, float opacity);
 
     boolean particlepanel$isNativeTick();
+    void particlepanel$freezePosition();
 
     void particlepanel$nativeTick();
 }

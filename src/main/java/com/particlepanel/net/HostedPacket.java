@@ -15,7 +15,7 @@ import net.minecraft.resources.Identifier;
 
 /** Versioned channel. A transfer contains one bounded gzip stream, never particle state. */
 public record HostedPacket(int kind, long id, int index, int count, byte[] data) implements CustomPacketPayload {
-    public static final int PART=1, ACK=2, START=3, STOP=4, ERROR=5, CANCEL=6, PROBE=7, CLOCK=8, READY=9, PROGRESS=10;
+    public static final int PART=1, ACK=2, START=3, STOP=4, ERROR=5, CANCEL=6, PROBE=7, CLOCK=8, READY=9, PROGRESS=10, PAUSE=11, RESUME=12;
     public static final int CHUNK=24000, LIMIT=2_000_000, MAX=32;
     public static final Type<HostedPacket> TYPE = new Type<>(Identifier.fromNamespaceAndPath("particlepanel","host_v2"));
     public static final StreamCodec<RegistryFriendlyByteBuf,HostedPacket> CODEC = StreamCodec.of(

@@ -37,7 +37,8 @@ public abstract class ParticleGroupTickMixin<P extends Particle> {
 
     @Inject(method = "tickParticles", at = @At("HEAD"), cancellable = true)
     private void particlepanel$fastTickParticles(CallbackInfo ci) {
-        if (!ParticleExtractFast.ENABLED || this.particles.isEmpty()) {
+        boolean paused=com.particlepanel.panel.ShowRunner.isPaused();
+        if ((!ParticleExtractFast.ENABLED && !paused) || this.particles.isEmpty()) {
             return;
         }
         int n = this.particles.size();
@@ -47,7 +48,10 @@ public abstract class ParticleGroupTickMixin<P extends Particle> {
                 break;
             }
             try {
-                if (p instanceof FireworkParticleAccess fpa && fpa.particlepanel$isNativeTick()) {
+                if (paused && p instanceof FireworkParticleAccess firework
+                        && (firework.particlepanel$isNativeTick() || firework.particlepanel$isFullbright())) {
+                    firework.particlepanel$freezePosition();
+                } else if (p instanceof FireworkParticleAccess fpa && fpa.particlepanel$isNativeTick()) {
                     fpa.particlepanel$nativeTick();
                 } else if (p instanceof IParticle ip) {
                     ip.customTick();

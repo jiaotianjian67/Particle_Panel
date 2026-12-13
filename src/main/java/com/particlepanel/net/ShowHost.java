@@ -27,15 +27,21 @@ public final class ShowHost {
     private net.minecraft.server.level.ServerLevel world;
     private long start, duration, waitUntil;
     private int yaw;
+    private long pausedAt=-1;
+
+    private HostedPacket state(int kind,long timestamp) {
+        return new HostedPacket(kind,session,yaw,0,
+                java.nio.ByteBuffer.allocate(8).putLong(timestamp).array());
+    }
 
     private void sendStart(ServerPlayer viewer) {
-        ServerPlayNetworking.send(viewer,new HostedPacket(START,session,yaw,0,
-                java.nio.ByteBuffer.allocate(8).putLong(start).array()));
+        ServerPlayNetworking.send(viewer,state(START,start));
+        if (pausedAt>=0) ServerPlayNetworking.send(viewer,state(PAUSE,pausedAt));
     }
 
     private void update(MinecraftServer server) {
         long now=System.nanoTime();
-        if (now>=deadline || uploader!=null && uploader.isRemoved()) {
+        if ((pausedAt<0 && now>=deadline) || uploader!=null && uploader.isRemoved()) {
             HOSTS.remove(server);
             return;
         }
@@ -94,6 +100,22 @@ public final class ShowHost {
             error(player,p,"需要管理员播放权限");
             return;
         }
+        if (p.kind()==PAUSE || p.kind()==RESUME) {
+            if (!active || session!=p.id() || start==0 || !prepared.contains(player)) return;
+            long now=System.nanoTime();
+            HostedPacket update;
+            if (p.kind()==PAUSE && pausedAt<0) {
+                pausedAt=Math.max(0,now-start);
+                update=state(PAUSE,pausedAt);
+            } else if (p.kind()==RESUME && pausedAt>=0) {
+                start=now-pausedAt;
+                deadline=start+duration;
+                pausedAt=-1;
+                update=state(RESUME,start);
+            } else return;
+            for (var viewer:prepared) ServerPlayNetworking.send(viewer,update);
+            return;
+        }
         if(p.kind()==STOP && active && session==p.id()) {
             for(ServerPlayer viewer:server.getPlayerList().getPlayers())
                 if(audience.contains(viewer) && ServerPlayNetworking.canSend(viewer,TYPE))
@@ -106,6 +128,7 @@ public final class ShowHost {
             return;
         }
         if(active) {
+            if (pausedAt>=0) { error(player,p,"已有演出暂停中"); return; }
             long seconds=Math.max(1,(deadline-System.nanoTime()+999_999_999L)/1_000_000_000L);
             error(player,p,"服务器已有演出，预计 "+seconds+" 秒后可重试");
             return;

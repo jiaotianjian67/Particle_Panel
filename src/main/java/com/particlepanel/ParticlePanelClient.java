@@ -90,7 +90,8 @@ public final class ParticlePanelClient implements ClientModInitializer {
             processFirstRun(client);
             com.particlepanel.viewport.EditorCamera.tick(client);
             com.particlepanel.panel.Runner.tick(client);
-            if (!ShowRunner.isHosted()) {
+            if (client.level==null && ShowRunner.isPaused()) ShowRunner.stop();
+            if (!ShowRunner.isHosted() && !ShowRunner.isPaused()) {
                 com.particlepanel.panel.FireworkPhysicsEngine.tick(client);
                 ShowRunner.tick(client);
             }
