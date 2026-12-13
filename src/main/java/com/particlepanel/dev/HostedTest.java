@@ -43,6 +43,7 @@ public final class HostedTest {
 
     private static Show create(Minecraft mc,boolean full) {
         Show s=new Show();
+        s.originMode=OriginMode.PLAYER;
         s.manualX=mc.player.getX();
         s.manualY=mc.player.getY()+18;
         s.manualZ=mc.player.getZ()+28;

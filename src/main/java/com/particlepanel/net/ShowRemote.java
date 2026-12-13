@@ -138,7 +138,7 @@ public final class ShowRemote {
         if(end==0 && now>timeout) { reset(); notice="托管请求超时"; return; }
         if(end!=0 && ready!=null && now>=start) {
             ShowRunner.playHosted(ready,mc,session,yaw);
-            LoggerFactory.getLogger("ParticlePanel").info("[HOST] started seed={} shots={}",session,ready.shots.size());
+            LoggerFactory.getLogger("ParticlePanel").info("[HOST] started seed={} shots={} origin=({}, {}, {})",session,ready.shots.size(),ready.manualX,ready.manualY,ready.manualZ);
             ready=null;
             notice="服务器演出已开始";
         }

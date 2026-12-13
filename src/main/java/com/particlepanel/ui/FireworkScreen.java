@@ -1333,7 +1333,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
     }
 
     private void drawPlaybackOverlay(GuiGraphicsExtractor graphics) {
-        drawPlaybackTime(graphics);
+        if (this.statusTicks <= 0) drawPlaybackTime(graphics);
         if (this.timelineW > 0 && this.timelineLanesViewH > 0) {
             drawPlayhead(graphics, ShowRunner.age());
         }
@@ -1350,7 +1350,10 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             this.playbackInfoAge = age;
             this.playbackInfoDuration = duration;
             this.fittedInfoWidth = this.playbackInfoWidth;
-            String info = "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
+            String info = ShowRunner.isHosted()
+                    ? "托管 " + Math.min(100, age*100/duration) + "% · 剩余 "
+                        + Math.max(0,(duration-age+19)/20) + "s · " + ShowRunner.hostedName()
+                    : "播放 " + Ui.fmt(age / 20.0, 1) + "/" + Ui.fmt(duration / 20.0, 1) + "s";
             this.fittedPlaybackInfo = Ui.fit(this.font, info, this.playbackInfoWidth);
             this.fittedPlaybackWidth = Ui.textWidth(this.font, this.fittedPlaybackInfo);
         }
@@ -1428,12 +1431,13 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             bx = manualField(g, bx, oy, "Z", "M_Z", this.show.manualZ, 30);
         } else {
             String hint = switch (this.show.originMode) {
-                case PLAYER -> "播放时取玩家前方 30 格";
+                case PLAYER -> "前方 45 格 · 上移 18 格";
                 case CROSSHAIR -> "播放时取准星命中点";
                 case FEET -> "播放时取脚下";
                 default -> "";
             };
             Ui.text(g, this.font, hint, bx + 4, oy + 2, cfg.textDim());
+            bx += Ui.textWidth(this.font, hint) + 8;
         }
         int rightX = x + w;
         int toggleW = 42;
@@ -1445,6 +1449,20 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         Ui.button(g, this.font, pickX, oy, pickW, 11, "视角取点", hover(pickX, oy, pickW, 11), true);
         hot("act:pick", pickX, oy, pickW, 11);
         int keyX = pickX - 32;
+        int free = keyX - bx - 5;
+        if (free >= 48) {
+            Ui.button(g,this.font,bx,oy,46,11,"聚焦演出",hover(bx,oy,46,11),true);
+            hot("act:focusShow",bx,oy,46,11);
+            Vec3 center = ShowRunner.isHosted() ? ShowRunner.hostedCenter() : editCenter();
+            var player = Minecraft.getInstance().player;
+            if (player != null && free > 85) {
+                long distance = Math.round(player.position().distanceTo(center));
+                String label = (distance > 128 ? "过远 " : "") + distance + "格 · 中心 "
+                        + Math.round(center.x) + " " + Math.round(center.y) + " " + Math.round(center.z);
+                Ui.text(g,this.font,Ui.fit(this.font,label,free-49),bx+49,oy+2,
+                        distance > 128 ? cfg.warn() : cfg.textDim());
+            }
+        }
         Ui.button(g, this.font, keyX, oy, 29, 11, "键位", hover(keyX, oy, 29, 11), true);
         hot("act:shortcuts", keyX, oy, 29, 11);
 
@@ -2924,13 +2942,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                     }
                     Show imported = ShowStore.loadFromPath(path);
                     if (imported != null) {
-                        this.show = imported;
-                        WorkspaceState.setFireworkShow(imported);
-                        this.selectedShot = 0;
-                        this.editorScrollState.reset();
-                        this.editorScroll = 0;
-                        this.loadOpen = false;
-                        status("已导入：" + imported.name);
+                        loadRelative(imported);
                     } else {
                         status("导入失败，请检查路径");
                     }
@@ -2942,13 +2954,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
                 if (index >= 0 && index < this.showFiles.size()) {
                     Show loaded = ShowStore.load(this.showFiles.get(index));
                     if (loaded != null) {
-                        this.show = loaded;
-                        WorkspaceState.setFireworkShow(loaded);
-                        this.selectedShot = 0;
-                        this.editorScrollState.reset();
-                        this.editorScroll = 0;
-                        this.loadOpen = false;
-                        status("已读取：" + loaded.name);
+                        loadRelative(loaded);
                     } else {
                         status("读取失败");
                     }
@@ -3054,6 +3060,8 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         }
         if (id.startsWith("origin:")) {
             this.show.originMode = OriginMode.valueOf(id.substring(7));
+            EditorCamera.focusOn(editCenter());
+            UiFrameCache.markDirty();
             return;
         }
         if (id.startsWith("tgl:")) {
@@ -3210,10 +3218,27 @@ public class FireworkScreen extends Screen implements ViewportScreen {
         status("已加入：" + preset.zh + " @ " + Ui.fmt(time / 20.0, 1) + "s");
     }
 
+    private void loadRelative(Show loaded) {
+        loaded.originMode = OriginMode.PLAYER;
+        this.show = loaded;
+        WorkspaceState.setFireworkShow(loaded);
+        this.selectedShot = 0;
+        this.editorScrollState.reset();
+        this.editorScroll = 0;
+        this.loadOpen = false;
+        EditorCamera.focusOn(editCenter());
+        status("已移到面前 · 选自定义可用原坐标");
+    }
+
+    private Vec3 editCenter() {
+        return ShowRunner.center(this.show, ShowRunner.resolveOrigin(Minecraft.getInstance(),this.show));
+    }
+
     private void doAction(String action) {
         Minecraft client = Minecraft.getInstance();
         switch (action) {
             case "host" -> ShowRemote.control(client,this.show);
+            case "focusShow" -> EditorCamera.focusOn(ShowRunner.isHosted() ? ShowRunner.hostedCenter() : editCenter());
             case "hostone" -> {
                 Shot selected=selectedShot();
                 if(selected==null || ShowRemote.busy()) return;
@@ -3270,12 +3295,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
             case "stashload" -> {
                 Show stashed = ShowStore.loadStash();
                 if (stashed != null) {
-                    this.show = stashed;
-                    WorkspaceState.setFireworkShow(stashed);
-                    this.selectedShot = 0;
-                    this.editorScrollState.reset();
-                    this.editorScroll = 0;
-                    status("已恢复暂存");
+                    loadRelative(stashed);
                 } else {
                     status("没有可恢复的暂存");
                 }

@@ -29,6 +29,26 @@ public final class ShowRunner {
     private static boolean hosted;
     private static long sessionSeed;
     private static float hostYaw;
+    public static String hostedName() { return hosted ? show.name : ""; }
+
+    public static Vec3 hostedCenter() {
+        return hosted ? center(show, origin) : null;
+    }
+
+    public static Vec3 center(Show source, double[] base) {
+        double x=0, y=0, z=0;
+        int count=0;
+        for (Shot shot : source.shots) {
+            if (!shot.enabled) continue;
+            x+=shot.offX;
+            y+=shot.offY;
+            z+=shot.offZ;
+            count++;
+        }
+        int n=Math.max(1,count);
+        return new Vec3(base[0]+x/n,base[1]+y/n,base[2]+z/n);
+    }
+
     public static boolean isHosted() { return hosted; }
 
     public static void playHosted(Show source, Minecraft client, long seed, float yaw) {
@@ -315,6 +335,12 @@ public final class ShowRunner {
         switch (source.originMode) {
             case MANUAL -> {
                 return new double[]{source.manualX, source.manualY, source.manualZ};
+            }
+            case PLAYER -> {
+                if (client.player == null) return new double[]{0,80,0};
+                Vec3 eye=client.player.getEyePosition();
+                double yaw=Math.toRadians(client.player.getYRot());
+                return new double[]{eye.x-45*Math.sin(yaw), eye.y+18, eye.z+45*Math.cos(yaw)};
             }
             case CROSSHAIR -> {
                 HitResult hit = client.hitResult;
