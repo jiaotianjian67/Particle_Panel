@@ -16,7 +16,7 @@ import org.lwjgl.glfw.GLFW;
 /** Persisted, user-rebindable editor shortcuts. */
 public final class ShortcutConfig {
     public static final String[] ACTIONS = {"delete", "copy", "paste", "duplicate", "save", "undo", "redo", "play"};
-    public static final String[] LABELS = {"删除镜头", "复制镜头", "粘贴镜头", "再制镜头", "保存", "撤销", "重做", "播放/停止"};
+    public static final String[] LABELS = {"删除镜头", "复制镜头", "粘贴镜头", "再制镜头", "保存", "撤销", "重做", "播放/暂停/继续"};
     private static final int[] DEFAULT_KEYS = {
             GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_C, GLFW.GLFW_KEY_V, GLFW.GLFW_KEY_D,
             GLFW.GLFW_KEY_S, GLFW.GLFW_KEY_Z, GLFW.GLFW_KEY_Y, GLFW.GLFW_KEY_SPACE

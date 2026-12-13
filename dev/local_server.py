@@ -10,13 +10,18 @@ from pathlib import Path
 from zipfile import ZipFile
 import shutil
 
-SERVER = WORK / "server"
-PORT = 25791
+MANUAL = WORK / "server"
+AUTOMATED = Path(sys.argv[0]).name=="multiplayer.py" or "--check" in sys.argv
+SERVER = WORK / "automation-server" if AUTOMATED else MANUAL
+PORT = 25792 if AUTOMATED else 25791
 
 def prepare():
-    jar = SERVER / "server.jar"
+    jar = MANUAL / "server.jar"
     require(hashlib.sha1(jar.read_bytes()).hexdigest()=="97ccd4c0ed3f81bbb7bfacddd1090b0c56f9bc51","Wrong Minecraft server")
-    require("eula=true" in (SERVER/"eula.txt").read_text().splitlines(),"Accept EULA in test server first")
+    require("eula=true" in (MANUAL/"eula.txt").read_text().splitlines(),"Accept EULA in test server first")
+    SERVER.mkdir(exist_ok=True)
+    if AUTOMATED:
+        shutil.copyfile(MANUAL/"eula.txt",SERVER/"eula.txt")
     cp=[]
     with ZipFile(jar) as z:
         for name in z.namelist():

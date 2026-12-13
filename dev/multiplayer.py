@@ -1,4 +1,4 @@
-"""One Fabric dedicated server, two real clients. Never targets a public host."""
+"""One Fabric dedicated server, three real clients. Never targets a public host."""
 import re
 import subprocess
 import time
@@ -41,7 +41,7 @@ def client(name):
             "-cp",";".join(cp),"net.fabricmc.loader.impl.launch.knot.KnotClient",
             "--username",name,"--version","PPPAIR","--gameDir",str(folder),
             "--assetsDir",str(Path(launcher.MC)/"assets"),"--assetIndex","30",
-            "--uuid","00000000-0000-0000-0000-00000000000"+("1" if name=="PPHost" else "2"),
+            "--uuid","00000000-0000-0000-0000-00000000000"+{"PPHost":"1","PPGuest":"2","PPLate":"3"}[name],
             "--accessToken","0","--userType","legacy","--width","960","--height","540",
             "--quickPlayMultiplayer",f"127.0.0.1:{PORT}"]
 
@@ -76,6 +76,7 @@ def run(server_only=False):
             wait(proc,name,"[PAIR] ready")
             print(name,"ready",flush=True)
         wait(proc,name,"[PAIR] run=2 frame=45",45)
+        late=launch("PPLate",client("PPLate"),WORK/"PPLate")
         guest=output("PPGuest")
         host=output("PPHost")
         seeds=lambda log:re.findall(r"\[HOST\] started seed=(-?\d+) shots=(\d+)",log)
@@ -86,11 +87,21 @@ def run(server_only=False):
         print("Matching star states",states(guest))
         for result in [guest,host]:
             require("[PAIR] stopped 1" in result,"Stop failed")
+            require("[FREEZE] hosted=true frozen=true" in result,"Server pause failed")
+        require("[FREEZE] hosted=false frozen=true" in guest and "[FREEZE] continued=true" in guest,
+                "Local pause/resume failed")
         require("需要管理员播放权限" in guest,"Guest permission check failed")
         wait(server,"pair-server","PPHost left the game",25)
         wait(server,"PPGuest","[PAIR] run=2 frame=190",25)
         require(re.search(r"frame=190 stars=[1-9]",output("PPGuest")),"Missing stars after disconnect")
-        require(all(sha(WORK/game/"mods"/JAR.name)==sha(JAR) for game in ("PPHost","PPGuest","server")),"JAR mismatch")
+        require(all(sha(WORK/game/"mods"/JAR.name)==sha(JAR) for game in ("PPHost","PPGuest","PPLate",SERVER.name)),"JAR mismatch")
+        wait(late,"PPLate","frame=390",45)
+        wait(server,"PPGuest","frame=390",10)
+        def snapshot(name):
+            return re.search(r"frame=390 stars=([1-9]\d*) hash=(-?\d+)",output(name)).groups()
+        require(snapshot("PPGuest")==snapshot("PPLate"), "Late join state mismatch")
+        require(seeds(output("PPLate"))==seeds(host)[-1:], "Late join seed mismatch")
+        print("Late join matched",snapshot("PPLate"))
         print("PASS guest denied, same seeds, stop, host disconnect",sha(JAR))
         write(WORK/"pair-pass.json",dict(sha=sha(JAR),seeds=seeds(host),states=states(guest)))
 

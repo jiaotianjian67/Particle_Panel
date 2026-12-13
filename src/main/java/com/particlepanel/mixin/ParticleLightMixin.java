@@ -295,6 +295,13 @@ public abstract class ParticleLightMixin implements FireworkParticleAccess {
     }
 
     @Override
+    public void particlepanel$freezePosition() {
+        this.xo=this.x;
+        this.yo=this.y;
+        this.zo=this.z;
+    }
+
+    @Override
     public boolean particlepanel$isNativeTick() {
         return this.particlepanel$headControlled || this.particlepanel$ballistic || this.particlepanel$sparkKind != 0;
     }

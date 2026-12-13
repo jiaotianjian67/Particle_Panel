@@ -118,6 +118,13 @@ public final class Runner {
         return !RUNS.isEmpty();
     }
 
+    static void freezeFireworks() {
+        for (Particle particle:TRACKED) {
+            if (particle instanceof FireworkParticleAccess f && (f.particlepanel$isNativeTick() || f.particlepanel$isFullbright()))
+                f.particlepanel$freezePosition();
+        }
+    }
+
     public static int trackedCount() {
         return TRACKED.size();
     }
@@ -165,6 +172,7 @@ public final class Runner {
     static boolean spawnTracked(ParticleOptions options, double x, double y, double z,
             double cx, double cy, double cz, float r, float g, float b, float a,
             double vx, double vy, double vz, int life, SparkMotion.Kind kind, double gravity, boolean fullbright) {
+        if (ShowRunner.restoring()) return false;
         if (options == null || TRACKED.size() >= MAX_TRACKED) {
             return false;
         }
@@ -214,6 +222,7 @@ public final class Runner {
             float rCool, float gCool, float bCool,
             float rFloor, float gFloor, float bFloor,
             boolean fullbright) {
+        if (ShowRunner.restoring()) return false;
         if (TRACKED.size() >= MAX_TRACKED) {
             return false;
         }
@@ -250,6 +259,7 @@ public final class Runner {
             double vx, double vy, double vz, int life,
             float drag, float gravity, float windX, float windZ,
             boolean fadeAlpha, boolean fullbright) {
+        if (ShowRunner.restoring()) return false;
         if (options == null || TRACKED.size() >= MAX_TRACKED) {
             return false;
         }
@@ -281,6 +291,7 @@ public final class Runner {
     /** Spawns one persistent fullbright star or rocket head updated in-place each tick without re-spawning. */
     public static Particle spawnPersistentHead(double x, double y, double z,
             float r, float g, float b, float a, float size, int life) {
+        if (ShowRunner.restoring()) return null;
         if (TRACKED.size() >= MAX_TRACKED) {
             return null;
         }

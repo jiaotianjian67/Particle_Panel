@@ -164,7 +164,7 @@ public final class FireworkPhysicsEngine {
                 List<double[]> pts2 = FireworkShapes.sphere(subCount2, RANDOM);
                 emitStarWave(off2, pts2, yawDeg, waveSpeed * 0.78, prof, waveDrag, gravBase, 0.0,
                         (int) (life * 0.88), c2, 0xFFFFFF, ColorMode.GRADIENT, null, fx, quality, 0, false, false, 0.9, false);
-                if (sound && client.level != null) {
+                if (!ShowRunner.restoring() && sound && client.level != null) {
                     playSubBlast(client, off2, 0.85f, 1.15f);
                 }
             }));
@@ -179,7 +179,7 @@ public final class FireworkPhysicsEngine {
                     List<double[]> pts3 = FireworkShapes.sphere(subCount3, RANDOM);
                     emitStarWave(off3, pts3, yawDeg, waveSpeed * 0.62, prof, waveDrag, gravBase, 0.0,
                             (int) (life * 0.80), 0xFFF7DC, c1, ColorMode.SOLID, null, fx, quality, 0, false, true, 0.85, false);
-                    if (sound && client.level != null) {
+                    if (!ShowRunner.restoring() && sound && client.level != null) {
                         playSubBlast(client, off3, 0.80f, 1.30f);
                     }
                 }));
@@ -191,7 +191,7 @@ public final class FireworkPhysicsEngine {
         spawnBurstDebris(origin, scaleNorm, life, c1, fx.debris, fx.gravity, fx.brightness);
 
         // Delayed secondary crackle / twinkle audio for realism
-        if (sound && (preset.family == FireworkFamily.CRACKLE || preset.family == FireworkFamily.STROBE
+        if (!ShowRunner.restoring() && sound && (preset.family == FireworkFamily.CRACKLE || preset.family == FireworkFamily.STROBE
                 || preset.family == FireworkFamily.CROSSETTE || preset.family == FireworkFamily.GLITTER
                 || preset.family == FireworkFamily.WILLOW || preset.family == FireworkFamily.CROWN)) {
             int delayTicks = preset.family == FireworkFamily.CROSSETTE ? Math.max(10, life * 3 / 10) : Math.max(16, life / 2);
@@ -231,7 +231,7 @@ public final class FireworkPhysicsEngine {
                 }
                 emitStarWave(origin, dirs, yawDeg, prof.burstSpeed * Math.pow(scaleNorm, 0.72) * fx.burstPower,
                         prof, dragBase, gravBase, 0.0, life, c1, c2, preset.colorMode, frames, fx, quality, 0, false, false, 0.95, false);
-                if (sound && client.level != null && RANDOM.nextFloat() < 0.35f) {
+                if (!ShowRunner.restoring() && sound && client.level != null && RANDOM.nextFloat() < 0.35f) {
                     client.level.playLocalSound(origin[0], origin[1], origin[2],
                             SoundEvents.FIREWORK_ROCKET_TWINKLE, SoundSource.PLAYERS,
                             0.55f, 1.15f + RANDOM.nextFloat() * 0.25f, false);
