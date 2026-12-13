@@ -142,6 +142,11 @@ public final class ShowRemote {
             ready=null;
             notice="服务器演出已开始";
         }
-        if(end!=0 && now>=end) reset();
+        if(end!=0 && now>=end) {
+            if(ShowRunner.isHosted()) ShowRunner.stop();
+            ready=null;
+            // Keep the stop control available until the server lease also expires.
+            if(now-end>=100_000_000L) reset();
+        }
     }
 }

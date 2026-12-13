@@ -30,7 +30,10 @@ public final class ShowHost {
             HOSTS.computeIfAbsent(ctx.server(),s->new ShowHost()).receive(ctx.server(),ctx.player(),packet));
         ServerTickEvents.END_SERVER_TICK.register(server->{
             ShowHost host=HOSTS.get(server);
-            if(host!=null && (System.nanoTime()>host.deadline || host.uploader!=null && host.uploader.isRemoved()))
+            if(host!=null && (System.nanoTime()>host.deadline
+                    || host.uploader!=null && host.uploader.isRemoved()
+                    || host.active && server.getPlayerList().getPlayers().stream()
+                        .noneMatch(player -> host.audience.contains(player.getUUID()))))
                 HOSTS.remove(server);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(HOSTS::remove);
@@ -53,8 +56,13 @@ public final class ShowHost {
             HOSTS.remove(server);
             return;
         }
-        if(active || uploader!=null && uploader!=player || p.kind()!=PART) {
-            error(player,p,"已有托管任务或会话已结束");
+        if(active) {
+            long seconds=Math.max(1,(deadline-System.nanoTime()+999_999_999L)/1_000_000_000L);
+            error(player,p,"服务器已有演出，预计 "+seconds+" 秒后可重试");
+            return;
+        }
+        if(uploader!=null && uploader!=player || p.kind()!=PART) {
+            error(player,p,"另一名玩家正在上传，或当前请求已结束");
             return;
         }
         try {

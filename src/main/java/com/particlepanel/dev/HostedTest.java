@@ -47,7 +47,7 @@ public final class HostedTest {
         s.manualY=mc.player.getY()+18;
         s.manualZ=mc.player.getZ()+28;
         for(int i=0;i<(full?120:1);i++) {
-            Shot shot=new Shot(i%2==0?"peony_red":"ring_blue",i*4);
+            Shot shot=new Shot(i%2==0?"peony_red":"ring_blue",(i/45)*100);
             shot.spreadX=6;
             shot.spreadY=2;
             s.shots.add(shot);

@@ -475,7 +475,7 @@ public class FireworkScreen extends Screen implements ViewportScreen {
 
         this.playbackInfoRight = rightCtrlX - 4;
         this.playbackInfoWidth = rightCtrlX - bx - 6;
-        if (ShowRunner.isPlaying()) {
+        if (ShowRunner.isPlaying() && this.statusTicks <= 0) {
             if (!overlay) drawPlaybackTime(g);
         } else if (this.playbackInfoWidth > 24) {
             boolean hasStatus = this.statusTicks > 0;
