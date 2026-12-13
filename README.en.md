@@ -179,7 +179,7 @@ You can also export `.litematic` to `schematics/`. Loading the result in Litemat
 
 Use JDK 25 and Git Bash. Configure dependencies and local paths as described in the [setup guide](HANDOFF.md), then run `./build.sh`. The JAR goes to `dist/`.
 
-[Releases](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 benchmarks](docs/OPTIMIZATION_v1.8.0-beta.5.md) · [Quality comparison](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/OPTIMIZATION_v1.8.1-beta.1.md) · [Version graph](https://github.com/jiaotianjian67/Particle_Panel/blob/v1.8.1-beta.1/docs/VERSIONS.md) · [Report an issue](https://github.com/jiaotianjian67/Particle_Panel/issues)
+[Releases](https://github.com/jiaotianjian67/Particle_Panel/releases) · [1.8.0 benchmarks](docs/optimization/benchmarks.md#b5) · [Quality comparison](docs/optimization/benchmarks.md#b6) · [Version graph](docs/VERSIONS.md) · [Report an issue](https://github.com/jiaotianjian67/Particle_Panel/issues)
 
 - [AnotherColorBlock / ParticleEx](https://github.com/noone89A/AnotherColorBlock) · Required dependency for spawning particles.
 - [TianKong-y/DynFirework](https://github.com/TianKong-y/DynFirework) · Inspired the 1.8.x treatment of drag, cooling trails, crossettes and strobes. No separate installation is required.
