@@ -20,6 +20,14 @@ public final class ShowRemote {
     private static Show ready;
     private static long session, start, timeout, end;
     private static float yaw;
+    private static long probe, bestRoundTrip, clockOffset;
+    private static int samples;
+    private static java.util.concurrent.CompletableFuture<Show> decoding;
+
+    private static void sampleClock() {
+        probe=System.nanoTime();
+        ClientPlayNetworking.send(signal(PROBE,probe));
+    }
     private static Object level;
     private static String notice;
 
@@ -42,12 +50,14 @@ public final class ShowRemote {
         return parts!=null ? "取消上传" : end!=0 ? "停止托管" : "服务器播放";
     }
 
-    public static boolean busy() { return parts!=null || incoming!=null || ready!=null || end!=0; }
+    public static boolean busy() { return parts!=null || decoding!=null || incoming!=null || ready!=null || end!=0; }
 
     private static void reset() {
         if(ShowRunner.isHosted()) ShowRunner.stop();
         parts=null;
         incoming=null;
+        decoding=null;
+        probe=0;
         ready=null;
         level=null;
         end=0;
@@ -70,7 +80,7 @@ public final class ShowRemote {
         try {
             Show show=source.copy();
             show.clampValues();
-            if(show.loop) { notice="B1 托管暂不支持循环，请先关闭循环"; return; }
+            if(show.loop) { notice="B2 托管暂不支持循环，请先关闭循环"; return; }
             if(show.shots.stream().noneMatch(s->s.enabled)) { notice="请先添加烟花"; return; }
             double[] base=ShowRunner.resolveOrigin(mc,show);
             show.manualX=base[0]; show.manualY=base[1]; show.manualZ=base[2];
@@ -106,17 +116,37 @@ public final class ShowRemote {
                     }
                     if(incoming==null) return;
                     if(incoming.add(p)) {
-                        ready=incoming.decode();
+                        Transfer received=incoming;
+                        decoding=java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                            try { return received.decode(); }
+                            catch(IOException e) { throw new java.util.concurrent.CompletionException(e); }
+                        });
                         session=p.id();
                         incoming=null;
                         parts=null;
-                        notice="演出加载完成，等待同步";
+                        notice="校验并加载演出";
+                    }
+                }
+                case PROGRESS -> {
+                    if (session==p.id()) notice="观众就绪 "+p.index()+"/"+p.count()+" · 最多等待 10 秒";
+                }
+                case CLOCK -> {
+                    if (ready==null || p.id()!=probe || probe==0) return;
+                    long now=System.nanoTime();
+                    long trip=now-probe;
+                    if (trip<bestRoundTrip) {
+                        bestRoundTrip=trip;
+                        clockOffset=java.nio.ByteBuffer.wrap(p.data()).getLong()-probe-trip/2;
+                    }
+                    if (++samples<3) sampleClock();
+                    else {
+                        probe=0;
+                        ClientPlayNetworking.send(signal(READY,session));
                     }
                 }
                 case START -> {
                     if(ready==null || session!=p.id()) return;
-                    long delay=java.nio.ByteBuffer.wrap(p.data()).getLong()-System.currentTimeMillis();
-                    start=System.nanoTime()+Math.max(0,Math.min(2000,delay))*1_000_000L;
+                    start=java.nio.ByteBuffer.wrap(p.data()).getLong()-clockOffset;
                     end=start+(ready.durationTicks()+200L)*50_000_000L;
                     yaw=Float.intBitsToFloat(p.index());
                 }
@@ -136,11 +166,24 @@ public final class ShowRemote {
         long now=System.nanoTime();
         if(mc.level!=level || mc.player==null) { reset(); return; }
         if(end==0 && now>timeout) { reset(); notice="托管请求超时"; return; }
-        if(end!=0 && ready!=null && now>=start) {
+        if (decoding!=null && decoding.isDone()) {
+            try { ready=decoding.join(); }
+            catch (RuntimeException ex) { reset(); notice="演出校验失败"; return; }
+            decoding=null;
+            bestRoundTrip=Long.MAX_VALUE;
+            samples=0;
+            sampleClock();
+        }
+        if(end!=0 && ready!=null && now>=start && now<end) {
+            LoggerFactory.getLogger("ParticlePanel").info("[SYNC] lagMs={} rttMs={}",(now-start)/1e6,bestRoundTrip/1e6);
             ShowRunner.playHosted(ready,mc,session,yaw);
             LoggerFactory.getLogger("ParticlePanel").info("[HOST] started seed={} shots={} origin=({}, {}, {})",session,ready.shots.size(),ready.manualX,ready.manualY,ready.manualZ);
             ready=null;
             notice="服务器演出已开始";
+        }
+        if (end!=0 && now>=start && now<end && ShowRunner.isHosted()) {
+            int target=(int)((now-start)/50_000_000L)+1;
+            ShowRunner.advanceHosted(mc,target);
         }
         if(end!=0 && now>=end) {
             if(ShowRunner.isHosted()) ShowRunner.stop();

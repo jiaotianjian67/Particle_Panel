@@ -24,7 +24,9 @@ flowchart TD
   next --> base19["beta/1.8 · #47 · ce59ea6"]
   base19 --> maintenance["1.8.1-beta.2 · 碰撞验证 · 计划"]
   base19 --> line19["beta/1.9 · 本地开发基线"]
-  line19 --> dev19["1.9.0-beta.1 · Issue #48 · 多人托管"]
+  line19 --> dev19["1.9.0-beta.1 · PR #49 · 81cca2f · 多人托管"]
+  dev19 --> sync19["1.9.0-beta.2 · Issue #50 · 演出校时和恢复"]
+  sync19 -. 计划取代 .-> dev19
   classDef stable fill:#16446c,color:#fff,stroke:#63b4fa
   classDef testing fill:#844115,color:#fff,stroke:#f0a44a
   class v16,v171,v172,v18 stable

@@ -49,6 +49,35 @@ public final class ShowRunner {
         return new Vec3(base[0]+x/n,base[1]+y/n,base[2]+z/n);
     }
 
+    private static boolean restoring;
+    static boolean restoring() { return restoring; }
+
+    /** Replay only recent physics on a large seek. Keep original shot indices for seed derivation. */
+    public static void advanceHosted(Minecraft client,int target) {
+        if (target-age>420) {
+            FireworkPhysicsEngine.clear();
+            clearRockets();
+            PENDING.clear();
+            age=target-420;
+            while (nextShot<show.shots.size() && show.shots.get(nextShot).time<age) nextShot++;
+        }
+        long until=System.nanoTime()+4_000_000L;
+        try {
+            for(int i=0; hosted && age<target && i<24; i++) {
+                restoring=target-age>2;
+                FireworkPhysicsEngine.tick(client);
+                tick(client);
+                if ((age==45 || age==190 || age==390) && System.getProperty("particlepanel.loopbackTest")!=null) {
+                    org.slf4j.LoggerFactory.getLogger("ParticlePanel").info("[PAIR] run={} frame={} stars={} hash={}",
+                            show.shots.size()==1 ? 1 : 2,age,FireworkPhysicsEngine.activeStarCount(),FireworkPhysicsEngine.devStateHash());
+                }
+                if (System.nanoTime()>=until) break;
+            }
+        } finally {
+            restoring=false;
+        }
+    }
+
     public static boolean isHosted() { return hosted; }
 
     public static void playHosted(Show source, Minecraft client, long seed, float yaw) {
@@ -228,7 +257,7 @@ public final class ShowRunner {
                 if (hosted) FireworkPhysicsEngine.seed(pending.seed);
                 FireworkPhysicsEngine.spawnShell(pending.preset, pending.origin, pending.scale, pending.yaw,
                         pending.text, pending.colorFrames, pending.lifeScale, pending.effects, pending.sound, client);
-                if (pending.sound) {
+                if (pending.sound && !restoring) {
                     playBlast(client, pending.origin, pending.scale, pending.preset.family);
                 }
                 iterator.remove();
@@ -279,7 +308,7 @@ public final class ShowRunner {
                     ColorUtil.vivid(preset.color1, 0.42));
             ROCKETS.add(rocket);
             spawnMuzzleFlash(launchPos);
-            if (sound) {
+            if (sound && !restoring) {
                 playLaunch(client, launchPos);
             }
             PENDING.add(new Pending(age + TRAIL_TICKS, preset, pos, shot.scale, yaw, shot.text,
@@ -288,7 +317,7 @@ public final class ShowRunner {
             if (hosted) FireworkPhysicsEngine.seed(seed);
             FireworkPhysicsEngine.spawnShell(preset, pos, shot.scale, yaw, shot.text,
                     frames, shot.lifeScale(), fx, sound, client);
-            if (sound) {
+            if (sound && !restoring) {
                 playBlast(client, pos, shot.scale, preset.family);
             }
         }

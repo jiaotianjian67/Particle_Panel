@@ -19,7 +19,7 @@ public final class HostedTest {
             mc.player.setYRot(host ? 0 : 25);
             LoggerFactory.getLogger("ParticlePanel").info("[PAIR] ready {}",role);
         }
-        if(ticks==30 || (host && ticks==180)) {
+        if(!role.equals("PPLate") && ticks==30 || (host && ticks==180)) {
             Show show=create(mc,ticks==180);
             ShowRemote.control(mc,show);
         }
@@ -27,18 +27,18 @@ public final class HostedTest {
             if(!playing) { run++; frame=0; playing=true; }
             frame++;
             if(frame==45 || frame==190) {
-                LoggerFactory.getLogger("ParticlePanel").info("[PAIR] run={} frame={} stars={} hash={}",run,frame,FireworkPhysicsEngine.activeStarCount(),FireworkPhysicsEngine.devStateHash());
+
                 net.minecraft.client.Screenshot.grab(mc.gameDirectory,"pair-"+run+"-"+frame+".png",
                         mc.getMainRenderTarget(),1,message->{});
             }
             if(host && run==1 && frame==60) ShowRemote.control(mc,null);
             if(host && run==2 && frame==70) mc.stop();
-            if(!host && run==2 && frame==205) mc.stop();
+            if(!host && ShowRunner.age()>=420) mc.stop();
         } else if(playing) {
             playing=false;
             LoggerFactory.getLogger("ParticlePanel").info("[PAIR] stopped {}",run);
         }
-        if(ticks>850) mc.stop();
+        if(ticks>1700) mc.stop();
     }
 
     private static Show create(Minecraft mc,boolean full) {
@@ -48,7 +48,7 @@ public final class HostedTest {
         s.manualY=mc.player.getY()+18;
         s.manualZ=mc.player.getZ()+28;
         for(int i=0;i<(full?120:1);i++) {
-            Shot shot=new Shot(i%2==0?"peony_red":"ring_blue",(i/45)*100);
+            Shot shot=new Shot(i%2==0?"peony_red":"ring_blue",i>=100 ? 300+(i-100)*4 : (i/45)*100);
             shot.spreadX=6;
             shot.spreadY=2;
             s.shots.add(shot);
