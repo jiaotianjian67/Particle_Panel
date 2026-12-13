@@ -3,7 +3,7 @@
 > **项目**：ParticlePanel（Fabric 模组，Minecraft 26.1.2，依赖 AnotherColorBlock / ParticleEx）
 > **正式版**：`1.8.0+26.1.2` · **预发布版**：`1.8.1-beta.1+26.1.2`
 > **最后更新**：2026-12-12
-> **优化报告**：见 [优化报告](docs/OPTIMIZATION_v1.8.0-beta.5.md)（及 `beta.2`–`beta.4` 报告）
+> **优化专题**：[按问题选读](docs/optimization/README.md) · [性能基准](docs/optimization/benchmarks.md)
 > **读者**：接手本项目的另一个 AI 或工程师。读完本文 + `README.md` 即可从零构建、测试、继续开发。
 > **原则**：`src/` 是唯一权威源码；`dist/` 是可直接安装的成品；`dev/patches` 只是历史补丁，不要把它们当作可重复执行的构建步骤。
 
